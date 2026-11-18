@@ -37,10 +37,9 @@ omit their public signature fixtures.
 
 ## str0m task stack
 
-Keep `Rtc` behind a `Box` in the transport. Storing and returning it inline
-created large nested stack frames that overflowed a 48 KiB radio task during
-initialization. Measure the low-water mark on the S3 after transport upgrades;
-host compilation cannot establish the device stack requirement.
+Keep `Rtc` behind a `Box` in the transport. The radio task uses a 64 KiB
+internal stack for nested peer construction, DTLS validation and packet
+handling. Check its low-water mark in live telemetry after transport upgrades.
 
 The radio task runs on core 0. Full-catalog validation must yield between
 cache fills so that core's idle task can service its watchdog.

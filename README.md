@@ -26,9 +26,9 @@ The supported board is **ESP32-S3-DevKitC-1 N32R16V**: 32 MiB octal flash,
 16 MiB octal PSRAM, and an RGB LED on GPIO38. Connect its native USB port.
 The C6 is not a supported firmware target.
 
-Use Linux x86_64, Node 24, Python 3.11 with venv support, and Rust 1.88 or later
-with rustfmt and Clippy. Install the
-[ESP-IDF Linux prerequisites](https://docs.espressif.com/projects/esp-idf/en/v5.5.3/esp32s3/get-started/linux-macos-setup.html#step-1-install-prerequisites).
+Use Linux x86_64, Node 24, Python 3.11 with venv support, and host Rust 1.100.0
+with rustfmt and Clippy (the version used in CI). Install the
+[ESP-IDF Linux prerequisites](https://docs.espressif.com/projects/esp-idf/en/v5.5.6/esp32s3/get-started/linux-macos-setup.html#step-1-install-prerequisites).
 Music preparation also needs `ffmpeg` and `ffprobe`.
 
 Create a [Cloudflare Realtime SFU app](https://developers.cloudflare.com/realtime/sfu/get-started/)

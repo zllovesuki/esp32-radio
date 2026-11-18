@@ -48,6 +48,14 @@ Keep the configured 1 KiB malloc threshold so larger allocations prefer PSRAM.
 The SDK's 16 KiB setting filled internal RAM with transport allocations. Task
 stacks, Wi-Fi and the FFT scratch buffer retain their internal memory.
 
+## ICE candidate parsing
+
+The SFU can send `ufrag` before `generation` on an ICE candidate. str0m 0.25.0's
+SDP parser expects these extensions in a fixed order and can silently discard
+the candidate. The board then receives HTTP 200 at startup and times out waiting
+for WebRTC. The [vendor patch](firmware/vendor/str0m/ice-candidate-order.patch)
+uses the standalone ICE candidate parser, which accepts either order.
+
 ## Negotiated data channels
 
 Create application channels using the IDs returned by the SFU. The two endpoints

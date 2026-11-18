@@ -4,8 +4,10 @@ Source: crates.io `str0m` **0.25.0**, upstream revision
 `5f2183ce7c67117cd1960dfeb11bed11fc188b66` from
 [algesten/str0m](https://github.com/algesten/str0m). This copy uses the MIT option;
 `LICENSE-MIT.txt` preserves the upstream notice. `Cargo.toml.orig` is the published
-original manifest; `transport.patch` records changes to published source and the
-normalized manifest.
+original manifest. [transport.patch](transport.patch) records the SCTP and
+packaging changes. [ice-candidate-order.patch](ice-candidate-order.patch)
+applies independently to this release. It uses the standalone ICE parser for SDP
+candidate attributes and tests both extension orders in a complete answer.
 
 The firmware selects this copy through its workspace Cargo patch. It adds
 `RtcConfig::set_sctp_receive_limits` and reexports `SctpReceiveLimits` from

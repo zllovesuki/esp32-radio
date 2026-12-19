@@ -1,7 +1,13 @@
 import type { Answer } from '@/shared/contracts/signaling.ts';
 
-export async function gatheredAnswer(peer: RTCPeerConnection): Promise<Answer> {
-  await peer.setLocalDescription(await peer.createAnswer());
+export async function gatheredAnswer(
+  peer: RTCPeerConnection,
+  signal: AbortSignal,
+): Promise<Answer> {
+  const answer = await peer.createAnswer();
+  signal.throwIfAborted();
+  await peer.setLocalDescription(answer);
+  signal.throwIfAborted();
   if (peer.iceGatheringState !== 'complete')
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -14,27 +20,24 @@ export async function gatheredAnswer(peer: RTCPeerConnection): Promise<Answer> {
           resolve();
         }
       };
-      const closed = () => {
-        if (peer.connectionState === 'closed') {
-          cleanup();
-          reject(new Error('Connection cancelled.'));
-        }
+      const cancelled = () => {
+        cleanup();
+        reject(new Error('Connection cancelled.'));
       };
       function cleanup() {
         clearTimeout(timer);
         peer.removeEventListener('icegatheringstatechange', changed);
-        peer.removeEventListener('connectionstatechange', closed);
+        signal.removeEventListener('abort', cancelled);
       }
       peer.addEventListener('icegatheringstatechange', changed);
-      peer.addEventListener('connectionstatechange', closed);
+      signal.addEventListener('abort', cancelled);
       changed();
-      closed();
     });
   if (!peer.localDescription?.sdp) throw new Error('Could not set up the connection. Try again.');
   return { type: 'answer', sdp: peer.localDescription.sdp };
 }
 
-export async function acknowledge(channel: RTCDataChannel): Promise<void> {
+export async function acknowledge(channel: RTCDataChannel, signal: AbortSignal): Promise<void> {
   if (channel.readyState !== 'open')
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -54,11 +57,14 @@ export async function acknowledge(channel: RTCDataChannel): Promise<void> {
         channel.removeEventListener('open', opened);
         channel.removeEventListener('close', failed);
         channel.removeEventListener('error', failed);
+        signal.removeEventListener('abort', failed);
       }
       channel.addEventListener('open', opened);
       channel.addEventListener('close', failed);
       channel.addEventListener('error', failed);
+      signal.addEventListener('abort', failed);
       if (channel.readyState === 'closed' || channel.readyState === 'closing') failed();
     });
+  signal.throwIfAborted();
   channel.send('ack');
 }

@@ -38,6 +38,11 @@ V1 records include 32 precomputed spectrum bytes, which are ignored. A standalon
 v3 pack is also accepted. Partition bytes beyond the standalone pack's final
 record or the v4 header's used length are ignored.
 
+At boot the reader walks the used bytes once. It builds the frame index
+while checking each song payload and combines that CRC and byte count with
+the outer length and header bytes. Both the song CRCs and the catalog CRC
+must match before playback can begin.
+
 The player maintains a continuous transport clock and separate values for the
 song index, song position and playback revision. Advancing to another song or
 restarting the current song increments the revision.

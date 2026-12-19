@@ -51,9 +51,12 @@ pub(crate) fn run(
     mut metrics: crate::metrics::Client,
 ) -> Result<()> {
     let mut storage = MusicStorage::open()?;
+    let validating = platform::now_us();
     let catalog = Catalog::parse(&mut storage)?;
+    let validation_ms = platform::now_us().saturating_sub(validating) / 1000;
+    let validation_reads = storage.reads;
     platform::log(&format!(
-        "Music validated: tracks={} bytes={} cache_bytes={} index_bytes={}",
+        "Music validated: tracks={} bytes={} cache_bytes={} index_bytes={} elapsed_ms={validation_ms} fills={validation_reads}",
         catalog.songs().len(),
         catalog.used_bytes(),
         storage.cache_bytes(),

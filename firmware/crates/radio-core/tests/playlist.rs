@@ -337,3 +337,43 @@ fn maximal_escaped_metadata_fits_the_transport_data_limit() {
     .unwrap();
     assert!(bytes.len() <= 2048);
 }
+
+#[test]
+fn catalog_reads_each_used_byte_once_and_checks_both_crc_levels() {
+    struct Sequential(usize);
+    impl ReadAt for Sequential {
+        fn size(&self) -> usize {
+            FIXTURE.len() + 1024
+        }
+        fn read_exact(&mut self, offset: usize, out: &mut [u8]) -> Result<(), Error> {
+            assert_eq!(
+                offset, self.0,
+                "catalog validation revisited or skipped bytes"
+            );
+            self.0 += out.len();
+            out.copy_from_slice(&FIXTURE[offset..self.0]);
+            Ok(())
+        }
+    }
+    let mut source = Sequential(0);
+    let catalog = Catalog::parse(&mut source).unwrap();
+    assert_eq!(source.0, catalog.used_bytes());
+    assert_eq!(source.0, FIXTURE.len());
+
+    // Corrupt only the outer checksum, leaving every nested song intact.
+    let mut corrupt = FIXTURE.to_vec();
+    corrupt[28] ^= 1;
+    assert_eq!(
+        Catalog::parse(&mut corrupt.as_slice()).unwrap_err(),
+        Error::Checksum
+    );
+
+    // Recompute the outer checksum after damaging a nested payload.
+    *corrupt.last_mut().unwrap() ^= 1;
+    let outer = crc32fast::hash(&corrupt[64..]);
+    corrupt[28..32].copy_from_slice(&outer.to_le_bytes());
+    assert_eq!(
+        Catalog::parse(&mut corrupt.as_slice()).unwrap_err(),
+        Error::Checksum
+    );
+}

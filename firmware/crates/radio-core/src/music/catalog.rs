@@ -3,6 +3,7 @@ use super::{
     BANDS, Error, FRAME_MS, HEADER_BYTES, MAX_FRAMES, MAX_OPUS_BYTES, MAX_TAG_BYTES, Track, le32,
     tag,
 };
+use crc32fast::Hasher;
 use std::num::NonZeroU32;
 
 pub const MAX_MUSIC_BYTES: usize = 16 * 1024 * 1024;
@@ -57,7 +58,7 @@ impl Catalog {
             used: 0,
         };
         if le32(&header, 8) != 4 {
-            catalog.used = catalog.add_song(source, 0, size.min(MAX_MUSIC_BYTES))?;
+            catalog.used = catalog.add_song(source, &header, 0, size.min(MAX_MUSIC_BYTES), None)?;
             return Ok(catalog);
         }
         let count = le32(&header, 12) as usize;
@@ -69,10 +70,12 @@ impl Catalog {
         if !(HEADER_BYTES..=MAX_MUSIC_BYTES).contains(&used) || used > source.size() {
             return Err(Error::Truncated);
         }
-        checksum(source, HEADER_BYTES, used, le32(&header, 28))?;
+        let mut checksum = Hasher::new();
         let mut cursor = HEADER_BYTES;
         for _ in 0..count {
-            let length = u32::from_le_bytes(read::<4>(source, cursor, used)?) as usize;
+            let encoded = read::<4>(source, cursor, used)?;
+            checksum.update(&encoded);
+            let length = u32::from_le_bytes(encoded) as usize;
             cursor = cursor.checked_add(4).ok_or(Error::Truncated)?;
             let end = cursor
                 .checked_add(length)
@@ -81,13 +84,18 @@ impl Catalog {
             if length < HEADER_BYTES {
                 return Err(Error::Truncated);
             }
-            if catalog.add_song(source, cursor, end)? != end {
+            let song = read::<HEADER_BYTES>(source, cursor, end)?;
+            checksum.update(&song);
+            if catalog.add_song(source, &song, cursor, end, Some(&mut checksum))? != end {
                 return Err(Error::Truncated);
             }
             cursor = end;
         }
         if cursor != used {
             return Err(Error::Truncated);
+        }
+        if checksum.finalize() != le32(&header, 28) {
+            return Err(Error::Checksum);
         }
         catalog.used = used;
         Ok(catalog)
@@ -96,26 +104,28 @@ impl Catalog {
     fn add_song(
         &mut self,
         source: &mut impl ReadAt,
+        header: &[u8; HEADER_BYTES],
         start: usize,
         limit: usize,
+        outer: Option<&mut Hasher>,
     ) -> Result<usize, Error> {
-        let header = read::<HEADER_BYTES>(source, start, limit)?;
         if &header[..8] != b"S3MUSIC\0" {
             return Err(Error::Header);
         }
-        let version = le32(&header, 8);
+        let version = le32(header, 8);
         let prefix = match version {
             1 => 2 + BANDS,
             2 | 3 => 2,
             _ => return Err(Error::Header),
         };
-        format(&header)?;
-        let frames = NonZeroU32::new(le32(&header, 12))
+        format(header)?;
+        let frames = NonZeroU32::new(le32(header, 12))
             .filter(|n| n.get() <= MAX_FRAMES)
             .ok_or(Error::FrameCount)?;
         if self.offsets.len() + frames.get() as usize > MAX_TOTAL_FRAMES {
             return Err(Error::FrameCount);
         }
+        let mut payload = Hasher::new();
         let mut cursor = start + HEADER_BYTES;
         let metadata = if version == 3 {
             let lengths = read::<4>(source, cursor, limit)?;
@@ -130,6 +140,9 @@ impl Catalog {
             if title.trim().is_empty() {
                 return Err(Error::Metadata);
             }
+            payload.update(&lengths);
+            payload.update(title.as_bytes());
+            payload.update(artist.as_bytes());
             Some(Track {
                 title,
                 artist,
@@ -142,8 +155,12 @@ impl Catalog {
             .try_reserve_exact(frames.get() as usize)
             .map_err(|_| Error::Memory)?;
         let first = self.offsets.len();
+        // The v1 prefix also contains precomputed bands. Include those bytes
+        // in the checksum even though the current player only uses Opus.
+        let mut packet = [0; BANDS + MAX_OPUS_BYTES];
         for _ in 0..frames.get() {
-            let length = u16::from_le_bytes(read::<2>(source, cursor, limit)?) as usize;
+            let encoded = read::<2>(source, cursor, limit)?;
+            let length = u16::from_le_bytes(encoded) as usize;
             if !(1..=MAX_OPUS_BYTES).contains(&length) {
                 return Err(Error::PacketSize);
             }
@@ -151,10 +168,21 @@ impl Catalog {
                 .checked_add(prefix + length)
                 .filter(|&end| end <= limit)
                 .ok_or(Error::Truncated)?;
+            let data = &mut packet[..prefix - 2 + length];
+            source.read_exact(cursor + 2, data)?;
+            payload.update(&encoded);
+            payload.update(data);
             self.offsets.push(cursor as u32);
             cursor = end;
         }
-        checksum(source, start + HEADER_BYTES, cursor, le32(&header, 28))?;
+        // Append the measured payload CRC and length to the catalog CRC.
+        // Both checks cover the original bytes without another flash scan.
+        if let Some(outer) = outer {
+            outer.combine(&payload);
+        }
+        if payload.finalize() != le32(header, 28) {
+            return Err(Error::Checksum);
+        }
         self.songs.push(Song {
             metadata,
             frames,
@@ -235,25 +263,4 @@ fn read_tag(
     source.read_exact(*cursor, &mut bytes[..length])?;
     *cursor += length;
     Ok(tag(&bytes[..length])?.to_owned())
-}
-
-fn checksum(
-    source: &mut impl ReadAt,
-    start: usize,
-    end: usize,
-    expected: u32,
-) -> Result<(), Error> {
-    let mut hash = crc32fast::Hasher::new();
-    let mut offset = start;
-    let mut bytes = [0; 1024];
-    while offset < end {
-        let length = bytes.len().min(end - offset);
-        source.read_exact(offset, &mut bytes[..length])?;
-        hash.update(&bytes[..length]);
-        offset += length;
-    }
-    if hash.finalize() != expected {
-        return Err(Error::Checksum);
-    }
-    Ok(())
 }

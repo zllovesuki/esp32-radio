@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { exports } from 'cloudflare:workers';
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { bindings } from '@tests/helpers/sfu-fixture.ts';
-import { createHarness, device } from './harness.ts';
+import { createHarness } from './harness.ts';
 
 function voice(digits?: string, authorized = true) {
   const body = new URLSearchParams({ To: bindings.TWILIO_PHONE_NUMBER });
@@ -63,10 +63,12 @@ async function setup() {
   const ended = new Set<string>();
   let destination = '';
   let loseAnswer = false;
+  const failLookup = new Set<string>();
   const h = createHarness(({ path }) => {
     const match = path.match(/\/sip\/calls\/([^/]+)(?:\/(\w+))?$/);
     if (!match) return;
     const [, callId, action] = match;
+    if (!action && failLookup.has(callId)) return new Response(null, { status: 503 });
     if (action === 'accept') {
       connected.set(callId, Date.now());
       if (loseAnswer) return new Response(null, { status: 503 });
@@ -100,12 +102,18 @@ async function setup() {
   destination = xml.match(/;destination=([\w-]+);transport=tls/)![1];
   return {
     ...h,
-    identity,
     endCalls,
     pin,
     ended,
+    failLookup,
     loseAnswer: () => {
       loseAnswer = true;
+    },
+    async keepOnlineUntil(time: number) {
+      for (let at = Date.now(); at < time; at += 20000) {
+        vi.setSystemTime(Math.min(at + 20000, time));
+        expect((await h.room.deviceHeartbeat(identity)).ok).toBe(true);
+      }
     },
     tick: () => runDurableObjectAlarm(h.room),
   };
@@ -186,19 +194,40 @@ test('each caller gets ten minutes and the PIN stays available while the board i
   const now = Date.now();
   await notify('first');
   await h.tick();
-  vi.setSystemTime(now + 10000);
+  await h.keepOnlineUntil(now + 10000);
   await notify('second');
   await h.tick();
-  vi.setSystemTime(now + 601000);
-  await h.call('/device/heartbeat', h.identity, device);
+  await h.keepOnlineUntil(now + 601000);
   await h.tick();
   expect([...h.ended]).toEqual(['first']);
-  vi.setSystemTime(now + 611000);
-  await h.call('/device/heartbeat', h.identity, device);
+  await h.keepOnlineUntil(now + 611000);
   await h.tick();
   expect(h.ended.has('second')).toBe(true);
   expect(await (await voice(h.pin)).text()).toContain('<Sip');
   vi.setSystemTime(now + 640000);
   expect((await h.status()).phone?.pin).toBeNull();
   expect(await (await voice(h.pin)).text()).toContain('<Reject');
+});
+
+test('an expired call backs off on lookup failure while the other caller keeps listening', async () => {
+  const h = await setup();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const now = Date.now();
+  await notify('first');
+  await h.tick();
+  await h.keepOnlineUntil(now + 10000);
+  await notify('second');
+  await h.tick();
+  await h.keepOnlineUntil(now + 601000);
+  h.failLookup.add('first');
+  await h.tick();
+  expect(await runInDurableObject(h.room, (_, state) => state.storage.getAlarm())).toBe(
+    Date.now() + 2000,
+  );
+  await h.evict();
+  h.failLookup.clear();
+  vi.setSystemTime(now + 603000);
+  await h.tick();
+  expect([...h.ended]).toEqual(['first']);
+  expect((await h.status()).phone).toMatchObject({ callers: 1, pin: h.pin });
 });

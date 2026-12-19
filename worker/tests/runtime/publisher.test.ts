@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createHarness, device, offer, track, nowPlaying } from './harness.ts';
 
 for (const [name, fields, conflictStatus] of [
@@ -36,6 +36,20 @@ for (const [name, fields, conflictStatus] of [
     ).toBe(conflictStatus);
   });
 }
+
+test('a late heartbeat or same-boot retry cannot revive a publisher before its alarm', async () => {
+  const h = createHarness();
+  const original = await h.start();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(Date.now() + 90000);
+  expect((await h.call('/device/heartbeat', original.identity, device)).status).toBe(409);
+  const next = await h.start();
+  expect(next.identity.generation).not.toBe(original.identity.generation);
+  vi.setSystemTime(Date.now() + 90000);
+  const replacement = await h.start();
+  expect(replacement.identity.generation).not.toBe(next.identity.generation);
+  expect(h.allocations()).toBe(3);
+});
 
 test('metadata follows song changes without reallocating sessions and preserves startup identity', async () => {
   const h = await createHarness();

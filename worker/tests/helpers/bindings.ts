@@ -1,4 +1,5 @@
 export const bindings = {
+  PHONE_ENABLED: true,
   REALTIME_APP_ID: 'test-app',
   REALTIME_APP_TOKEN: 'test-sfu-token',
   DEVICE_TOKEN: 'test-device-token',

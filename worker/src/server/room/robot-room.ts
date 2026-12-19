@@ -41,7 +41,12 @@ export class RobotRoom extends DurableObject<Env> {
 
   // SFU mutations must remain serialized even across external network awaits.
   private serialize<T>(fn: () => Promise<T>): Promise<T> {
-    const result = this.tail.then(fn);
+    const result = this.tail.then(() => {
+      // A heartbeat or startup retry can reach the queue before a delayed alarm.
+      const p = this.state.publisher;
+      if (!p || Date.now() - p.seen >= BOARD_EXPIRY) discardGeneration(this.state);
+      return fn();
+    });
     this.tail = result.then(
       () => undefined,
       () => undefined,
@@ -75,8 +80,6 @@ export class RobotRoom extends DurableObject<Env> {
   async alarm() {
     await this.serialize(async () => {
       try {
-        const p = this.state.publisher;
-        if (!p || Date.now() - p.seen >= BOARD_EXPIRY) discardGeneration(this.state);
         // A failed revoke keeps its owner and is retried independently of SIP.
         try {
           await revokeExpired(this.sfu, this.state);
@@ -178,7 +181,7 @@ export class RobotRoom extends DurableObject<Env> {
     return this.run(async () => {
       const v = viewer(this.state, key);
       publisher(this.state);
-      return claim(this.sfu, this.state, key.id, v);
+      return claim(this.sfu, this.state, key.id, v, this.save);
     });
   }
   releaseControl(key: ViewerKey) {

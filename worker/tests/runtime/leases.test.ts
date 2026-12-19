@@ -23,6 +23,24 @@ test('failed revocation retains the controller until a successful retry', async 
   expect((await h.call(`/viewers/${b.id}/claim`, {}, b.owner)).status).toBe(200);
 });
 
+test('reclaiming after a lost release response restores reply permission', async () => {
+  let canReply = false;
+  const h = createHarness(({ path, input }) => {
+    if (!path.endsWith('/datachannels/update')) return;
+    canReply = input.dataChannels[0].canReply === true;
+    if (!canReply) return new Response('unreadable');
+  });
+  await h.login();
+  await h.start();
+  const v = await h.viewer();
+  expect((await h.call(`/viewers/${v.id}/claim`, {}, v.owner)).status).toBe(200);
+  expect((await h.call(`/viewers/${v.id}/release`, {}, v.owner)).status).toBe(502);
+  expect(canReply).toBe(false);
+  expect((await h.status()).controller).toBe(v.id);
+  expect((await h.call(`/viewers/${v.id}/claim`, {}, v.owner)).status).toBe(200);
+  expect(canReply).toBe(true);
+});
+
 test('status polling keeps the earliest alarm and an expired lease revokes SFU permission', async () => {
   const h = createHarness();
   await h.login();
@@ -83,4 +101,41 @@ test('publisher expiry discards its whole generation and stops cleanup alarms', 
   expired = false;
   await h.start({ bootId: 'b'.repeat(32) });
   expect((await h.status()).online).toBe(true);
+});
+
+test('a lost grant response must be revoked before a new controller, even across eviction', async () => {
+  let owner = '',
+    failRevoke = true,
+    loseGrant = true;
+  const h = createHarness(({ path, input }) => {
+    if (!path.endsWith('/datachannels/update')) return;
+    const session = path.split('/').at(-3)!;
+    if (input.dataChannels[0].canReply) {
+      expect(owner).toBe('');
+      owner = session;
+      if (loseGrant) return new Response('unreadable');
+    } else {
+      expect(session).toBe(owner);
+      if (failRevoke) return new Response(null, { status: 503 });
+      owner = '';
+    }
+  });
+  await h.login();
+  await h.start();
+  const a = await h.viewer();
+  expect((await h.call(`/viewers/${a.id}/claim`, {}, a.owner)).status).toBe(502);
+  expect(owner).toBe('session-2');
+  await h.evict();
+  expect((await h.status()).controller).toBeNull();
+  expect(await (await h.call(`/viewers/${a.id}/heartbeat`, {}, a.owner)).json()).toEqual({
+    controller: null,
+  });
+  // Listening is still allowed while the uncertain permission is being revoked.
+  const b = await h.viewer();
+  loseGrant = false;
+  expect((await h.call(`/viewers/${b.id}/claim`, {}, b.owner)).status).toBe(502);
+  expect(owner).toBe('session-2');
+  failRevoke = false;
+  expect((await h.call(`/viewers/${b.id}/claim`, {}, b.owner)).status).toBe(200);
+  expect(owner).toBe('session-3');
 });

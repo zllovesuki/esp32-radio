@@ -174,3 +174,58 @@ test('failed viewer cleanup is retried after eviction while its publisher remain
   expect(h.allocations()).toBe(2);
   expect(await h.status()).toMatchObject({ ...identity, online: true, viewers: 0 });
 });
+
+test('the board rejects stream zero and retains both IDs for cleanup', async () => {
+  let invalid = true;
+  const h = createHarness(({ path }) => {
+    if (invalid && path.endsWith('/datachannels/new'))
+      return Response.json({
+        dataChannels: [
+          { id: 0, dataChannelName: 'robot' },
+          { id: 4, dataChannelName: 'spectrum' },
+        ],
+      });
+  });
+  const response = await h.call('/device/start', { sessionDescription: offer }, device);
+  const { generation } = startedSchema.parse(await response.json());
+  expect((await h.call('/device/channels', { generation }, device)).status).toBe(502);
+  await h.evict();
+  invalid = false;
+  expect((await h.call('/device/channels', { generation }, device)).status).toBe(200);
+  expect(h.calls.find((c) => c.path.endsWith('/datachannels/close'))?.input.dataChannels).toEqual([
+    { id: 0 },
+    { id: 4 },
+  ]);
+});
+
+test('failed offers never fill viewer slots', async () => {
+  let broken = true;
+  const h = createHarness(({ path }) =>
+    broken && path.endsWith('/datachannels/establish') ? Response.json({}) : undefined,
+  );
+  await h.login();
+  await h.start();
+  for (let i = 0; i < 8; i++) expect((await h.call('/viewers', {})).status).toBe(502);
+  await h.evict();
+  expect((await h.status()).viewers).toBe(0);
+  broken = false;
+  await h.viewer();
+  expect((await h.status()).viewers).toBe(1);
+});
+
+test('cleanup retires one viewer per alarm and a replacement discards remaining work', async () => {
+  const h = createHarness();
+  await h.login();
+  const { identity } = await h.start();
+  await h.viewer();
+  await h.viewer();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(Date.now() + 46000);
+  await h.call('/device/heartbeat', identity, device);
+  await runDurableObjectAlarm(h.room);
+  const closes = () => h.calls.filter((c) => c.path.endsWith('/datachannels/close')).length;
+  expect(closes()).toBe(1);
+  await h.start({ bootId: 'b'.repeat(32) });
+  await runDurableObjectAlarm(h.room);
+  expect(closes()).toBe(1);
+});

@@ -10,7 +10,7 @@ type Notice = { callId: string; ended: boolean };
 const prefix = 'sip:';
 
 export function phoneEnabled(env: Env): boolean {
-  return !!env.SIP_CONFIG_ID;
+  return !!(env.PHONE_ENABLED && env.SIP_CONFIG_ID);
 }
 
 function makePin() {
@@ -114,6 +114,8 @@ export class PhoneLine {
       Array.from(due, async (id) => {
         if (ended.has(id)) return calls.delete(id);
         const call = calls.get(id) ?? { deadline: Date.now() + CALL_SECONDS * 1000, checkAt: 0 };
+        // A failed lookup must respect checkAt even after the deadline passes.
+        if (!publisher || call.deadline <= Date.now()) call.closing = true;
         try {
           let info = await this.sip.get(id);
           if (!info || info.sipConfigId !== this.env.SIP_CONFIG_ID) return calls.delete(id);

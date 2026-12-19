@@ -13,7 +13,7 @@
   "assets": { "binding": "ASSETS", "run_worker_first": ["/api/*", "/webhooks/*"] },
   "durable_objects": { "bindings": [{ "name": "ROBOTS", "class_name": "RobotRoom" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RobotRoom"] }],
-  "vars": { "ROBOT_NAME": "s3-90e5b1d0c0e4" },
+  "vars": { "ROBOT_NAME": "s3-90e5b1d0c0e4", "PHONE_ENABLED": false },
   "secrets": {
     "required": [
       "REALTIME_APP_ID",
@@ -29,5 +29,5 @@
       "TWILIO_WEBHOOK_PASSWORD",
     ],
   },
-  // Vite omits the phone bindings when SIP_CONFIG_ID is unset.
+  // Vite sets PHONE_ENABLED and the required bindings from the same configuration.
 }

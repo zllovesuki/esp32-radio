@@ -36,12 +36,13 @@ export async function join(sfu: Sessions, state: RoomState) {
     'All 8 listener spots are in use. Try again later.',
   );
   const sessionId = await sfu.create();
-  const id = crypto.randomUUID(),
-    token = crypto.randomUUID();
-  state.viewers[id] = { sessionId, token, generation, seen: Date.now(), channels: [] };
   const transport = await sfu.establish(sessionId);
   const offer = offerSchema.safeParse(transport.sessionDescription);
   demand(offer.success, 502, 'The SFU did not return a viewer offer.');
+  // Until we have an offer the browser has no viewer key with which to leave.
+  const id = crypto.randomUUID(),
+    token = crypto.randomUUID();
+  state.viewers[id] = { sessionId, token, generation, seen: Date.now(), channels: [] };
   return { id, viewerToken: token, generation, sessionDescription: offer.data };
 }
 

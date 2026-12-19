@@ -10,17 +10,19 @@ import { developmentHosts } from './dev/hosts.ts';
 import { aliases } from './dev/aliases.ts';
 
 export default defineConfig(({ mode }) => {
-  execFileSync(
-    process.env.PYTHON ?? 'python3',
-    [
-      fileURLToPath(new URL('../scripts/prepare_secrets.py', import.meta.url)),
-      '--sync',
-      '--if-present',
-    ],
-    { stdio: ['ignore', 'ignore', 'inherit'] },
-  );
-  const env = loadEnv(mode, process.cwd(), '');
   const secrets = new URL('.dev.vars', import.meta.url);
+  // A clean frontend checkout only needs Node. Still check orphaned exports.
+  if (existsSync(new URL('../.credential.env', import.meta.url)) || existsSync(secrets))
+    execFileSync(
+      process.env.PYTHON ?? 'python3',
+      [
+        fileURLToPath(new URL('../scripts/prepare_secrets.py', import.meta.url)),
+        '--sync',
+        '--if-present',
+      ],
+      { stdio: ['ignore', 'ignore', 'inherit'] },
+    );
+  const env = loadEnv(mode, process.cwd(), '');
   const dialIn = existsSync(secrets) && /^SIP_CONFIG_ID=/m.test(readFileSync(secrets, 'utf8'));
   const allowedHosts = developmentHosts(env.RADIO_DEV_HOSTS);
   return {
@@ -33,6 +35,8 @@ export default defineConfig(({ mode }) => {
         inspectorPort: false,
         remoteBindings: false,
         config(config) {
+          // Deploying a secrets file preserves omitted secrets from older versions.
+          config.vars = { ...config.vars, PHONE_ENABLED: dialIn };
           if (!dialIn && config.secrets?.required)
             config.secrets.required = config.secrets.required.filter(
               (key) => !/^(SIP|TWILIO)_/.test(key),

@@ -38,6 +38,12 @@ export async function openChannels(
     const result = await sfu.openChannels(session.sessionId, publisher, retain(session, save));
     const parsed = channelListSchema.safeParse(result.dataChannels);
     demand(parsed.success, 502, 'The SFU did not return both data channels.');
+    // Only the board opens server-events on stream zero. Viewer IDs are independent.
+    demand(
+      publisher || parsed.data.every((channel) => channel.id !== 0),
+      502,
+      'The board reserves channel zero.',
+    );
     session.channels = parsed.data;
     delete session.pendingChannels;
   }

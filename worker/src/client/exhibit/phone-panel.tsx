@@ -33,14 +33,14 @@ export function PhonePanel({
   const status = callers
     ? callers + (callers === 1 ? ' CALLER' : ' CALLERS')
     : phone?.pin
-      ? 'READY'
-      : 'OFF';
+      ? 'Ready'
+      : undefined;
   return (
     <BranchPanel
       branch="phone"
       label="Telephone dial-in"
-      title="Dial in."
-      caption="SIP · G.711 · 8 kHz MONO"
+      title="Dial in"
+      caption="SIP · 8 kHz mono"
       live={callers > 0}
       status={status}
       {...explanation}
@@ -51,7 +51,7 @@ export function PhonePanel({
             data-testid="dial-in-details"
             className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono"
           >
-            <span className="text-base tracking-tight sm:text-lg">
+            <span className="text-lg tracking-tight sm:text-xl">
               {phone.pin ? (
                 <a className="text-phone underline underline-offset-4" href={'tel:' + phone.number}>
                   {number}
@@ -61,12 +61,12 @@ export function PhonePanel({
               )}
             </span>
             {phone.pin ? (
-              <span className="text-sm">
+              <span className="text-base">
                 PIN <strong className="tracking-widest text-phone">{phone.pin}</strong>
               </span>
             ) : null}
           </div>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-sm">
             <p className="min-w-36 flex-1 leading-relaxed text-muted">
               {!online
                 ? 'Waiting for the board.'
@@ -91,7 +91,7 @@ export function PhonePanel({
           )}
         </>
       ) : (
-        <p className="text-xs text-muted">
+        <p className="text-sm text-muted">
           {auth === 'checking'
             ? 'Checking the line…'
             : auth === 'required'

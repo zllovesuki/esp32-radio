@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import type { Track } from '@/shared/contracts/track.ts';
+import { Icon } from '@/client/ui/icons.tsx';
 import { AnchoredDialog } from '@/client/ui/anchored-dialog.tsx';
 
 export function TrackMetadata({ track }: { track?: Track }) {
@@ -9,7 +10,7 @@ export function TrackMetadata({ track }: { track?: Track }) {
     <>
       <button
         type="button"
-        className="min-w-0 flex-1 text-left enabled:hover:underline underline-offset-4"
+        className="group block w-full min-w-0 text-left disabled:opacity-100!"
         disabled={!track}
         aria-label={track ? `Track information: ${track.title}` : 'Music'}
         aria-haspopup="dialog"
@@ -17,11 +18,17 @@ export function TrackMetadata({ track }: { track?: Track }) {
         aria-controls={anchor && track ? id : undefined}
         onClick={(event) => setAnchor(event.currentTarget)}
       >
-        <span className="block truncate text-base leading-6 font-medium" data-testid="track-title">
-          {track?.title ?? 'Music'}
+        <span className="flex h-10 items-center gap-2">
+          <span
+            className="truncate text-2xl font-medium tracking-tight group-enabled:group-hover:underline underline-offset-4 sm:text-3xl"
+            data-testid="track-title"
+          >
+            {track?.title ?? 'Shared playlist'}
+          </span>
+          {track && <Icon name="chevron" className="text-muted" />}
         </span>
         <span
-          className="mt-0.5 block h-4.5 truncate text-xs leading-4.5 text-muted"
+          className="block h-6 truncate text-base leading-6 text-muted"
           data-testid="track-artist"
         >
           {track?.artist ?? ''}

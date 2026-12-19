@@ -21,7 +21,7 @@ export function playbackView(
   return {
     track,
     trackCount: nowPlaying?.trackCount ?? 1,
-    position: currentSample ? (telemetry?.positionMs ?? 0) : 0,
+    position: currentSample ? telemetry?.positionMs : undefined,
     duration: track?.durationMs ?? (currentSample ? (telemetry?.durationMs ?? 0) : 0),
     paused: state.paused ?? false,
   };

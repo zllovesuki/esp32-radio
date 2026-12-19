@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { ledColor } from '@/client/exhibit/board/board-illustration.tsx';
 import type { RGB } from '@/shared/contracts/robot.ts';
 
 const colors: { name: string; rgb: RGB; display: string }[] = [
@@ -24,12 +25,25 @@ export function LedControls({
   onChange: (rgb: RGB) => void;
 }) {
   return (
-    <fieldset
-      className="mt-3 mb-1 min-w-0 border-0 p-0 [&_legend]:font-mono [&_legend]:text-[9px] [&_legend]:tracking-wide [&_legend]:text-muted"
-      disabled={disabled}
-    >
-      <legend>ONBOARD LED · GPIO38</legend>
-      <div className="mt-2 grid w-fit grid-cols-4 gap-1 [&_button]:flex [&_button]:size-11 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-md [&_button]:border [&_button]:border-transparent [&_button]:p-1 [&_button]:text-xl [&_button[aria-pressed=true]]:border-ink [&_button>span]:size-6 [&_button>span]:rounded-full [&_button>span]:bg-(--swatch) [&_button>span]:ring-1 [&_button>span]:ring-inset [&_button>span]:ring-ink/10">
+    <fieldset className="mt-4 min-w-0 border-0 p-0" disabled={disabled}>
+      <legend className="w-full text-sm">
+        <span className="flex flex-wrap items-center justify-between gap-1">
+          <span>
+            Onboard LED <span className="text-xs text-muted max-sm:sr-only">· GPIO38</span>
+          </span>
+          <span className="flex items-center gap-1.5 text-xs text-muted" aria-live="polite">
+            <span
+              className="size-2.5 rounded-full ring-1 ring-ink/15"
+              style={{ background: ledColor(led) }}
+            />
+            {led
+              ? 'Board reports ' +
+                (colors.find((c) => c.rgb.join() === led.join())?.name ?? led.join(', '))
+              : 'No reading'}
+          </span>
+        </span>
+      </legend>
+      <div className="mt-1 grid w-full max-w-[400px] grid-cols-8 gap-px [&_button]:flex [&_button]:min-h-11 [&_button]:min-w-0 [&_button]:items-center [&_button]:justify-center [&_button]:rounded-md [&_button]:border [&_button]:border-transparent [&_button]:p-0 [&_button]:text-xl [&_button[aria-pressed=true]]:border-ink [&_button>span]:size-5 sm:[&_button>span]:size-6 [&_button>span]:rounded-full [&_button>span]:bg-(--swatch) [&_button>span]:ring-1 [&_button>span]:ring-inset [&_button>span]:ring-ink/10">
         {colors.map((color) => (
           <button
             type="button"

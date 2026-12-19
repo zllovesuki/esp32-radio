@@ -11,7 +11,7 @@ import { ControlsPanel } from './controls/controls-panel.tsx';
 import { SignalPopover } from './details/signal-popover.tsx';
 import { SfuNode } from './diagram/sfu-node.tsx';
 import { Wires } from './diagram/wires.tsx';
-import { branchStyles } from './diagram/diagram-model.ts';
+import { TelemetryReadout } from './controls/telemetry-readout.tsx';
 import type { ExplanationTrigger, Selection, SignalDetails } from './diagram/diagram-model.ts';
 
 /** Adapts the radio snapshot to the exhibit; panels receive only their own data and actions. */
@@ -35,11 +35,6 @@ export function Exhibit({
     );
   const connected = state.phase === 'connected';
   const playback = playbackView(state);
-  const error =
-    state.issues.connection ??
-    state.issues.control ??
-    state.issues.status ??
-    state.issues.heartbeat;
   const active = {
     phone: !!state.room.phone?.callers,
     audio: connected && state.audio.at > 0 && state.now - state.audio.at < 3000,
@@ -54,35 +49,9 @@ export function Exhibit({
   return (
     <>
       {state.auth === 'required' ? <Login onLogin={actions.login} /> : null}
-      <div className="flex flex-col items-start gap-1 rounded-t-xl border border-line bg-panel px-4 py-2 lg:flex-row lg:items-center lg:justify-between">
-        <div
-          className="flex w-full justify-between gap-3 lg:w-auto lg:gap-5 [&_button]:flex [&_button]:min-h-10 [&_button]:items-center [&_button]:gap-1.5 [&_button]:text-[10px] sm:[&_button]:text-xs [&_button[aria-expanded=true]]:underline [&_button]:underline-offset-4 [&_i]:h-px [&_i]:w-3 [&_i]:bg-current"
-          aria-label="Explore signal paths"
-        >
-          {(['audio', 'phone', 'spectrum', 'robot'] as const).map((branch) => (
-            <button
-              key={branch}
-              className={branchStyles[branch].text}
-              onClick={(event) => select(branch, event.currentTarget)}
-              aria-haspopup="dialog"
-              aria-expanded={selected === branch}
-              aria-controls={selected === branch ? 'signal-detail' : undefined}
-            >
-              <i className="max-sm:hidden" />
-              {branch === 'robot'
-                ? 'Telemetry & commands'
-                : branch === 'audio'
-                  ? 'Audio'
-                  : branch === 'phone'
-                    ? 'Dial-in'
-                    : 'Spectrum'}
-            </button>
-          ))}
-        </div>
-      </div>
       <div
-        className="relative isolate grid grid-cols-1 gap-0 border-x border-b border-line bg-surface p-4 sm:p-6 lg:grid-cols-[minmax(205px,1fr)_minmax(145px,0.72fr)_minmax(370px,1.8fr)] lg:gap-6 lg:p-7"
         ref={diagramRef}
+        className="relative isolate grid grid-cols-1 overflow-clip rounded-2xl border border-line bg-leaf lg:grid-cols-2"
       >
         <Wires
           container={diagramRef}
@@ -93,81 +62,70 @@ export function Exhibit({
             (state.ack.state === 'confirmed' && state.now - state.ack.at < 2000)
           }
         />
-        <BoardNode
-          led={state.led}
-          cpu={state.telemetry?.hardware?.cpuBusyBps}
-          {...explanation('board')}
+        <AudioPanel
+          phase={state.phase}
+          message={
+            state.auth === 'required' ? 'Unlock the radio to start listening.' : state.message
+          }
+          error={state.issues.connection ?? state.issues.status}
+          paused={playback.paused}
+          available={state.auth === 'ready' && (state.room.online || state.phase !== 'idle')}
+          track={playback.track}
+          position={playback.position}
+          duration={playback.duration}
+          kbps={state.audio.kbps}
+          live={active.audio}
+          muted={state.muted}
+          volume={state.volume}
+          audioBlocked={state.audioBlocked}
+          onConnect={actions.connect}
+          onDisconnect={actions.disconnect}
+          onToggleAudio={actions.toggleAudio}
+          onVolumeChange={actions.setVolume}
+          {...explanation('audio')}
         />
-        <SfuNode {...explanation('sfu')} />
-        <div className="relative z-1 flex min-w-0 flex-col gap-6 pl-3 sm:pl-4 lg:gap-4 lg:pl-0 before:absolute before:-top-7 before:bottom-8 before:left-0 before:w-px before:bg-line lg:before:hidden">
-          <AudioPanel
-            phase={state.phase}
-            available={state.auth === 'ready' && (state.room.online || state.phase !== 'idle')}
-            track={playback.track}
-            position={playback.position}
-            duration={playback.duration}
-            kbps={state.audio.kbps}
-            live={active.audio}
-            muted={state.muted}
-            volume={state.volume}
-            audioBlocked={state.audioBlocked}
-            onConnect={actions.connect}
-            onDisconnect={actions.disconnect}
-            onToggleAudio={actions.toggleAudio}
-            onVolumeChange={actions.setVolume}
-            {...explanation('audio')}
-          />
-          <PhonePanel
-            phone={state.room.phone}
-            auth={state.auth}
-            online={state.room.online}
-            error={state.issues.phone}
-            paused={playback.paused}
-            busy={state.phoneBusy}
-            onEnd={actions.endCalls}
-            {...explanation('phone')}
-          />
-          <SpectrumPanel
-            signal={signal}
-            live={active.spectrum}
-            paused={playback.paused}
-            {...explanation('spectrum')}
-          />
-          <ControlsPanel
-            telemetry={state.telemetry}
-            trackCount={playback.trackCount}
-            paused={playback.paused}
-            led={state.led}
-            auth={state.auth}
-            connected={connected}
-            held={held}
-            occupied={!!state.room.controller && !held}
-            busy={state.busy}
-            ack={state.ack}
-            live={active.robot}
-            onToggleControl={actions.toggleControl}
-            onSend={actions.send}
-            {...explanation('robot')}
-          />
+        <PhonePanel
+          phone={state.room.phone}
+          auth={state.auth}
+          online={state.room.online}
+          error={state.issues.phone}
+          paused={playback.paused}
+          busy={state.phoneBusy}
+          onEnd={actions.endCalls}
+          {...explanation('phone')}
+        />
+        <div className="signal-field grid grid-cols-[40%_1fr] items-center gap-x-[12%] border-t border-line px-3 py-6 sm:px-7 lg:col-start-1 lg:row-start-1 lg:row-span-3 lg:grid-cols-[46%_1fr] lg:gap-x-[11%] lg:border-t-0 lg:pr-[15%] lg:pl-[6%]">
+          <BoardNode led={state.led} {...explanation('board')} />
+          <SfuNode dialIn={!!state.room.phone} {...explanation('sfu')} />
         </div>
-      </div>
-      <div className="flex items-start gap-2.5 rounded-b-xl border-x border-b border-line bg-panel px-4 py-3 sm:items-center sm:px-5 [&>.status-dot]:mt-1.5 sm:[&>.status-dot]:mt-0 [&>p]:flex-1 [&>p]:text-xs [&>p]:leading-relaxed">
-        <span
-          className={`status-dot inline-block size-1.5 shrink-0 rounded-full ${connected ? 'bg-spectrum' : 'bg-muted'}`}
+        <SpectrumPanel
+          signal={signal}
+          live={active.spectrum}
+          paused={playback.paused}
+          {...explanation('spectrum')}
         />
-        <p role="status" aria-live="polite">
-          {state.message}
-        </p>
-        <span className="hidden font-mono text-[9px] whitespace-nowrap text-muted lg:block">
-          {state.received.toLocaleString()} telemetry · {state.spectrumCount.toLocaleString()}{' '}
-          spectrum
-        </span>
+        <ControlsPanel
+          error={state.issues.control ?? state.issues.heartbeat}
+          trackCount={playback.trackCount}
+          paused={playback.paused}
+          led={state.led}
+          auth={state.auth}
+          connected={connected}
+          held={held}
+          occupied={!!state.room.controller && !held}
+          busy={state.busy}
+          ack={state.ack}
+          live={active.robot}
+          onToggleControl={actions.toggleControl}
+          onSend={actions.send}
+          {...explanation('robot')}
+        />
+        <TelemetryReadout
+          telemetry={state.telemetry}
+          received={state.received}
+          spectrumCount={state.spectrumCount}
+        />
       </div>
-      {error ? (
-        <p className="mt-3 text-sm text-error" role="alert">
-          {error}
-        </p>
-      ) : null}
       <SignalPopover
         details={details}
         analysis={state.telemetry?.spectrum}

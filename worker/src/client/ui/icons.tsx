@@ -6,18 +6,29 @@ export function Icon({
 }: SVGProps<SVGSVGElement> & {
   name:
     | 'play'
+    | 'info'
+    | 'chevron'
     | 'pause'
     | 'sound'
     | 'phone'
     | 'muted'
     | 'restart'
     | 'arrow'
+    | 'exchange'
     | 'chip'
     | 'cloud'
     | 'wave'
     | 'control';
 }) {
   const paths = {
+    info: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v5m0-9v.4" strokeWidth="2" />
+      </>
+    ),
+    chevron: <path d="M9 6l6 6-6 6" />,
+    exchange: <path d="M3 8h18l-4-4m4 12H3l4 4" />,
     phone: (
       <path d="M5 3h3l2 5-2 2a15 15 0 0 0 6 6l2-2 5 2v3a2 2 0 0 1-2 2A18 18 0 0 1 3 5a2 2 0 0 1 2-2Z" />
     ),

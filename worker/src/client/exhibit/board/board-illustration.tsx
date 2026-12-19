@@ -119,7 +119,7 @@ export function BoardIllustration({ led }: { led?: RGB }) {
       </g>
       {/* Logical Wi-Fi streams meet the edge of the illustration. These
               markers do not represent USB connections or GPIO assignments. */}
-      <g aria-hidden="true" className="hidden lg:block">
+      <g aria-hidden="true">
         <circle
           data-anchor={anchors.sources.audio}
           cx="213"
@@ -145,15 +145,6 @@ export function BoardIllustration({ led }: { led?: RGB }) {
           strokeWidth="1.5"
         />
       </g>
-      <circle
-        data-anchor={anchors.wifi}
-        cx="213"
-        cy="64"
-        r="3.5"
-        aria-hidden="true"
-        className="fill-surface stroke-muted lg:hidden"
-        strokeWidth="1.5"
-      />
     </svg>
   );
 }

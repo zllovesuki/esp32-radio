@@ -13,26 +13,26 @@ export function SpectrumPanel({
     <BranchPanel
       branch="spectrum"
       label="Spectrum stream"
-      title="See the music."
-      caption="LIVE FFT · DATA CHANNEL"
+      title="Spectrum"
+      caption="32 bands · 25 Hz"
+      status={paused ? 'Paused' : live ? 'Live' : 'Idle'}
       live={live}
       {...explanation}
     >
-      <div className="min-w-0">
-        <SpectrumCanvas signal={signal} />
-        <div
-          className="mt-1 flex justify-between font-mono text-[9px] text-muted"
-          aria-hidden="true"
-        >
-          <span>30 Hz</span>
-          <span>100</span>
-          <span>1k</span>
-          <span>5k</span>
-          <span>20k</span>
-        </div>
+      <div className="relative mt-2">
+        <SpectrumCanvas signal={signal} live={live} />
+        {!live && (
+          <p className="absolute inset-0 grid place-items-center px-3 text-center text-sm text-paper/80">
+            Waiting for spectrum data
+          </p>
+        )}
       </div>
-      <div className="mt-3 flex flex-wrap justify-between gap-x-2 gap-y-1 font-mono text-[8px] tracking-wide text-spectrum">
-        <span>{paused ? 'PAUSED' : '32 BANDS · 25 UPDATES / SEC'}</span>
+      <div className="mt-2 flex justify-between font-mono text-xs text-paper/75" aria-hidden="true">
+        <span>30 Hz</span>
+        <span>100</span>
+        <span>1k</span>
+        <span>5k</span>
+        <span>20k</span>
       </div>
     </BranchPanel>
   );

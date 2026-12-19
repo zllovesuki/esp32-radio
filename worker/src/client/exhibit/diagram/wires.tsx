@@ -14,32 +14,28 @@ function measureLayout(root: HTMLDivElement, desktop: boolean): WireLayout {
     if (!node) throw new Error(`Missing diagram anchor: ${anchor}`);
     return node.getBoundingClientRect();
   };
-  const point = (anchor: string, edge: 'left' | 'right' | 'top'): Point => {
+  const point = (anchor: string, edge: 'left' | 'right'): Point => {
     const box = rect(anchor);
     return {
-      x:
-        (edge === 'top' ? box.left + box.width / 2 : edge === 'left' ? box.left : box.right) -
-        base.left,
-      y: (edge === 'top' ? box.top : box.top + box.height / 2) - base.top,
+      x: (edge === 'left' ? box.left : box.right) - base.left,
+      y: box.top + box.height / 2 - base.top,
     };
   };
-  if (!desktop)
-    return {
-      mode: 'mobile',
-      source: point(anchors.wifi, 'right'),
-      relay: point(anchors.sfuInput, 'top'),
-      boardBottom: rect(anchors.board).bottom - base.top,
-    };
   const branch = (name: Branch): BranchPoints => ({
     source: point(anchors.sources[name], 'right'),
     relayIn: point(anchors.relay[name], 'left'),
     relayOut: point(anchors.relay[name], 'right'),
-    receiver: point(anchors.receivers[name], 'left'),
   });
   return {
-    mode: 'desktop',
-    phone: point(anchors.receivers.phone, 'left'),
     branches: { audio: branch('audio'), spectrum: branch('spectrum'), robot: branch('robot') },
+    receivers: desktop
+      ? {
+          audio: point(anchors.receivers.audio, 'left'),
+          spectrum: point(anchors.receivers.spectrum, 'left'),
+          robot: point(anchors.receivers.robot, 'left'),
+          phone: point(anchors.receivers.phone, 'left'),
+        }
+      : undefined,
   };
 }
 
@@ -75,16 +71,12 @@ export function Wires({
     <svg className="wires" aria-hidden="true">
       {wires.map((wire) => {
         const feedsPhone = wire.branch === 'audio' && wire.segment === 'source';
-        const lit =
-          wire.branch === 'wifi'
-            ? Object.values(active).some(Boolean)
-            : active[wire.branch] || (feedsPhone && active.phone);
-        const reverse = returning && (wire.branch === 'robot' || wire.branch === 'wifi');
+        const lit = active[wire.branch] || (feedsPhone && active.phone);
+        const reverse = returning && wire.branch === 'robot';
         const dim =
           selected &&
           selected !== wire.branch &&
           !(feedsPhone && selected === 'phone') &&
-          wire.branch !== 'wifi' &&
           selected !== 'sfu' &&
           selected !== 'board';
         return (

@@ -29,7 +29,7 @@ test('unknown current metadata never falls back to an older HTTP song', () => {
   assert.deepEqual(playbackView(state), {
     track: first,
     trackCount: 2,
-    position: 0,
+    position: undefined,
     duration: 2000,
     paused: true,
   });

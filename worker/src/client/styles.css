@@ -72,7 +72,7 @@
 .wire path {
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.25px;
+  stroke-width: 1.75px;
 }
 .wire-audio {
   color: var(--color-audio);
@@ -86,11 +86,8 @@
 .wire-robot {
   color: var(--color-robot);
 }
-.wire-wifi {
-  color: var(--color-muted);
-}
 .wire-track {
-  opacity: 0.4;
+  opacity: 0.72;
 }
 .wire-dim {
   opacity: 0.22;
@@ -117,4 +114,15 @@
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Registration dots mark the physical source and relay area of the diagram. */
+.signal-field {
+  background-color: var(--color-surface);
+  background-image: radial-gradient(
+    color-mix(in oklch, var(--color-muted) 21%, transparent) 0.9px,
+    transparent 1px
+  );
+  background-size: 18px 18px;
+  background-position: center;
 }

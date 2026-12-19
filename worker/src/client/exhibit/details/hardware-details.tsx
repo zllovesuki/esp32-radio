@@ -17,7 +17,7 @@ export function HardwareDetails({
       </p>
       {hardware ? (
         <>
-          <table className="mt-3 w-full table-fixed text-[10px] [&_th]:pb-1 [&_th]:font-medium [&_td]:py-1 [&_td]:text-right [&_td]:font-mono [&_th]:text-right [&_th:first-child]:text-left [&_td:first-child]:text-left [&_td:first-child]:font-sans">
+          <table className="mt-3 w-full table-fixed text-xs [&_th]:pb-1 [&_th]:font-medium [&_td]:py-1 [&_td]:text-right [&_td]:font-mono [&_th]:text-right [&_th:first-child]:text-left [&_td:first-child]:text-left [&_td:first-child]:font-sans">
             <thead>
               <tr>
                 <th>Memory</th>

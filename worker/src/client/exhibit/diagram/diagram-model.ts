@@ -12,7 +12,6 @@ export type ExplanationTrigger = {
 /** The SFU branches one audio input to both the browser and the telephone. */
 export const anchors = {
   board: 'board',
-  wifi: 'source-wifi',
   sfuInput: 'sfu-input',
   sources: { audio: 'source-audio', spectrum: 'source-spectrum', robot: 'source-robot' },
   relay: { audio: 'sfu-audio', spectrum: 'sfu-spectrum', robot: 'sfu-robot' },

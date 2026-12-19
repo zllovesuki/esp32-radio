@@ -24,8 +24,13 @@ on the ESP32 using mbedTLS. The upstream certificate generator enables AWS-LC,
 whose C headers reject Xtensa. Disabling it avoids that native dependency;
 fingerprint verification and normal DTLS authentication remain enabled.
 
-`provider.patch` records the diff against the published crate. Keep changes
-confined to this purpose. When upgrading, compare upstream first and remove
-the patch when equivalent feature controls and provider selection are available.
+[Open str0m PR #1222](https://github.com/algesten/str0m/pull/1222) proposes
+certificate generation without AWS-LC. [dimpl #225](https://github.com/algesten/dimpl/pull/225)
+decouples `rcgen` from AWS-LC after 0.9.0. The adapter still needs explicit
+DTLS provider selection. [`provider.patch`](provider.patch) records the diff
+against the published crate. Retire sections as releases support the board's
+certificate and provider without pulling AWS-LC or precomputed P-256 tables
+into the firmware.
+
 Check the selected dependency graph and rerun host transport tests plus live
 S3 audio, spectrum, commands, and reconnection checks.

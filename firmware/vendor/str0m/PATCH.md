@@ -8,23 +8,32 @@ original manifest. [transport.patch](transport.patch) records the SCTP and
 packaging changes. [ice-candidate-order.patch](ice-candidate-order.patch)
 applies independently to this release. It uses the standalone ICE parser for SDP
 candidate attributes and tests both extension orders in a complete answer.
+[Upstream #1218](https://github.com/algesten/str0m/pull/1218) merged after
+0.26.0. Drop the ICE patch independently once a release passes both cases.
 
 The firmware selects this copy through its workspace Cargo patch. It adds
 `RtcConfig::set_sctp_receive_limits` and reexports `SctpReceiveLimits` from
-`channel`. The policy configures ordinary client/server associations and SNAP,
-and the same message size is advertised in SDP. Direct SNAP callers construct
-matching `SctpInitData::with_receive_limits` before generating their INIT token.
+`channel`. The endpoint, client and SNAP token generation share the same
+transport configuration. SDP advertises the policy's maximum message size.
+A subsequent message-size setting can lower that limit.
 The default behavior is unchanged when no policy is supplied.
+
+Direct SNAP callers use `SctpInitData::with_receive_limits` before generating
+their INIT token. The check adapted from [open PR #1053](https://github.com/algesten/str0m/pull/1053)
+at [`05cf970`](https://github.com/algesten/str0m/commit/05cf97035b83176d79b61385893fc3bb5aba7d3f)
+rejects a cached local INIT that advertises more credit than the byte budget.
+The caller can retry with a matching INIT.
+
+Keep the receive policy until a release enforces the [same budgets](../sctp-proto/PATCH.md)
+for client, server and SNAP. [str0m 0.26.0](https://github.com/algesten/str0m/blob/0.26.0/Cargo.toml)
+requires sctp-proto `^0.10.9`, which excludes the patched 0.10.8.
 
 SCTP transmit queues retain owned `Bytes` until DTLS accepts them, including
 backpressure retries. This transfers packet ownership without a payload copy;
 DTLS still borrows the packet for one synchronous call. Packet order,
 retransmission and authentication behavior are unchanged. A direct `bytes`
-dependency names the buffer type already used by sctp-proto.
-
-The receive policy sets the upstream maximum message size advertised in SDP.
-A subsequent message-size setting can lower that limit. The endpoint, client
-and SNAP token generation share the same transport configuration.
+dependency names the buffer type already used by sctp-proto. Track this change
+separately in [open PR #1054](https://github.com/algesten/str0m/pull/1054).
 
 ## Source and tests
 
@@ -64,5 +73,4 @@ versioned copy contains those assets.
 
 When upgrading, compare upstream first and remove equivalent local changes.
 Run this suite, the sctp-proto suite, firmware checks, and live audio, spectrum,
-command and reconnection validation. Receive budgets are defined in the
-[sctp-proto patch](../sctp-proto/PATCH.md).
+command and reconnection validation.

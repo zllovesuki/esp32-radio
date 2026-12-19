@@ -12,6 +12,11 @@ stacks. The board uses ESP-IDF for its live elliptic-curve operations. The
 on-device crypto self-test also exercises the table-free RustCrypto backend.
 Host targets use upstream's curve features.
 
+[Upstream #225](https://github.com/algesten/dimpl/pull/225) merged after 0.9.0
+and decouples `rcgen` from AWS-LC. The curve dependencies still enable default
+features. Retire this patch when both curves build on ESP-IDF without precomputed
+tables and retain the operations above.
+
 The firmware workspace and standalone str0m tests pin their dependency graphs
 in their respective lockfiles. When upgrading, check the ESP32-S3 feature graph
 and rerun the on-device crypto self-test.

@@ -58,6 +58,7 @@ pub(crate) struct RtcSctp {
     reset_complete: VecDeque<u16>,
     pushed_back_transmit: Option<VecDeque<Bytes>>,
     transport: Arc<TransportConfig>,
+    max_snap_receive_window: Option<u32>,
     last_now: Instant,
     client: bool,
     local_max_message_size: u32,
@@ -329,6 +330,7 @@ impl RtcSctp {
             reset_complete: VecDeque::new(),
             pushed_back_transmit: None,
             transport,
+            max_snap_receive_window: receive_limits.map(SctpReceiveLimits::max_buffered_bytes),
             last_now: Instant::now(), // placeholder until init()
             client: false,
             local_max_message_size,
@@ -380,10 +382,24 @@ impl RtcSctp {
 
         if let Some(mut snap_data) = sctp_init_data {
             // SNAP path: both local and remote INIT chunks must be present.
-            if snap_data.local_init.is_none() || snap_data.remote_init.is_none() {
+            let (Some(local), Some(_)) = (&snap_data.local_init, &snap_data.remote_init) else {
                 return Err(SctpError::Proto(ProtoError::Other(
                     "SNAP requires both local and remote SCTP INIT chunks".into(),
                 )));
+            };
+
+            // A direct caller may already have signaled this INIT. Its a_rwnd
+            // follows the four-byte chunk header and four-byte initiate tag.
+            if let Some(limit) = self.max_snap_receive_window {
+                let window = local
+                    .get(8..12)
+                    .and_then(|bytes| bytes.try_into().ok())
+                    .ok_or(SctpError::InvalidSnap)?;
+                if u32::from_be_bytes(window) > limit {
+                    return Err(SctpError::Proto(ProtoError::Other(
+                        "Local SNAP INIT receive window exceeds configured limit".into(),
+                    )));
+                }
             }
 
             snap_data.transport = self.transport.clone();
@@ -1657,6 +1673,35 @@ mod tests {
             .as_ref()
             .unwrap();
         assert_eq!(u32::from_be_bytes(init[8..12].try_into().unwrap()), 32768);
+    }
+
+    #[test]
+    fn direct_snap_rejects_an_oversized_local_window_before_connecting() {
+        let limits = SctpReceiveLimits::new(8192, 32768, 64, 8);
+        let mut sctp = RtcSctp::with_receive_limits(
+            DATAGRAM_MTU_TARGET,
+            limits.max_message_size(),
+            Some(limits),
+        );
+        let now = Instant::now();
+        let remote = SctpInitData::new().local_init_chunk().unwrap();
+        let mut local = SctpInitData::new();
+        local.local_init_chunk().unwrap();
+        local.set_remote_init_chunk(remote.clone());
+
+        let err = sctp.init(true, now, Some(local), None).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("receive window exceeds configured limit")
+        );
+        assert!(!sctp.is_inited());
+        assert!(sctp.assoc.is_none());
+
+        let mut local = SctpInitData::with_receive_limits(limits);
+        local.local_init_chunk().unwrap();
+        local.set_remote_init_chunk(remote);
+        sctp.init(true, now, Some(local), None).unwrap();
+        assert_eq!(sctp.state, RtcSctpState::Established);
     }
 
     #[test]

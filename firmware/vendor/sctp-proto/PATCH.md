@@ -46,6 +46,15 @@ Outgoing packet serialization reserves the known common header, chunk lengths
 and padding in one allocation, using checked arithmetic. The existing serializer,
 checksum, packet order and wire format are unchanged.
 
+The [receive policy (#61)](https://github.com/algesten/sctp-proto/pull/61)
+and [packet reservation (#62)](https://github.com/algesten/sctp-proto/pull/62)
+remain open and can be retired independently. Two related changes merged after
+0.11.0. [#87](https://github.com/algesten/sctp-proto/pull/87) can evict unread
+DATA to fill TSN gaps, and [#91](https://github.com/algesten/sctp-proto/pull/91)
+enforces negotiated stream ID bounds. Keep the hard limits above until a
+release supports terminal failure on budget exhaustion and bounds live stream
+state while accepting high negotiated IDs.
+
 The source and upstream unit tests are preserved, including focused tests for
 fragmentation, reset-deferred data, TSN gaps, high stream IDs, exhausted budgets,
 compact payload ownership and terminal failure. Cargo registry metadata is omitted;

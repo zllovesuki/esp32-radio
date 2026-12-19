@@ -169,17 +169,18 @@
  use sctp_proto::{Event, Payload, PayloadProtocolIdentifier, ServerConfig};
  
  use snap::{b64_encode, webrtc_transport_config};
-@@ -54,7 +56,8 @@ pub(crate) struct RtcSctp {
+@@ -54,7 +56,9 @@ pub(crate) struct RtcSctp {
      // Used to guarantee emission ordering, ResetComplete must
      // be sent after Close.
      reset_complete: VecDeque<u16>,
 -    pushed_back_transmit: Option<VecDeque<Vec<u8>>>,
 +    pushed_back_transmit: Option<VecDeque<Bytes>>,
 +    transport: Arc<TransportConfig>,
++    max_snap_receive_window: Option<u32>,
      last_now: Instant,
      client: bool,
      local_max_message_size: u32,
-@@ -137,7 +140,7 @@ impl BufferedThresholdConfig {
+@@ -137,7 +141,7 @@ impl BufferedThresholdConfig {
  
  pub(crate) enum SctpEvent {
      Transmit {
@@ -188,7 +189,7 @@
      },
      Open {
          id: u16,
-@@ -292,7 +295,16 @@ const _: () = assert!(
+@@ -292,7 +296,16 @@ const _: () = assert!(
  );
  
  impl RtcSctp {
@@ -205,7 +206,7 @@
          let mut config = EndpointConfig::default();
          let max_payload = mtu
              .saturating_sub(crate::io::MAX_DTLS_OVERHEAD)
-@@ -301,7 +313,8 @@ impl RtcSctp {
+@@ -301,7 +314,8 @@ impl RtcSctp {
          #[cfg(test)]
          let max_payload_size = max_payload;
          let mut server_config = ServerConfig::default();
@@ -215,25 +216,41 @@
          let endpoint = Endpoint::new(Arc::new(config), Some(Arc::new(server_config)));
          let fake_addr = "1.1.1.1:5000".parse().unwrap();
  
-@@ -315,6 +328,7 @@ impl RtcSctp {
+@@ -315,6 +329,8 @@ impl RtcSctp {
              reset_pending: HashSet::new(),
              reset_complete: VecDeque::new(),
              pushed_back_transmit: None,
 +            transport,
++            max_snap_receive_window: receive_limits.map(SctpReceiveLimits::max_buffered_bytes),
              last_now: Instant::now(), // placeholder until init()
              client: false,
              local_max_message_size,
-@@ -364,7 +378,7 @@ impl RtcSctp {
+@@ -364,15 +380,30 @@ impl RtcSctp {
              self.remote_max_message_size = max_msg_size;
          }
  
 -        if let Some(snap_data) = sctp_init_data {
 +        if let Some(mut snap_data) = sctp_init_data {
              // SNAP path: both local and remote INIT chunks must be present.
-             if snap_data.local_init.is_none() || snap_data.remote_init.is_none() {
+-            if snap_data.local_init.is_none() || snap_data.remote_init.is_none() {
++            let (Some(local), Some(_)) = (&snap_data.local_init, &snap_data.remote_init) else {
                  return Err(SctpError::Proto(ProtoError::Other(
-@@ -372,7 +386,8 @@ impl RtcSctp {
+                     "SNAP requires both local and remote SCTP INIT chunks".into(),
                  )));
++            };
++
++            // A direct caller may already have signaled this INIT. Its a_rwnd
++            // follows the four-byte chunk header and four-byte initiate tag.
++            if let Some(limit) = self.max_snap_receive_window {
++                let window = local
++                    .get(8..12)
++                    .and_then(|bytes| bytes.try_into().ok())
++                    .ok_or(SctpError::InvalidSnap)?;
++                if u32::from_be_bytes(window) > limit {
++                    return Err(SctpError::Proto(ProtoError::Other(
++                        "Local SNAP INIT receive window exceeds configured limit".into(),
++                    )));
++                }
              }
  
 -            let config = snap_data.into_client_config(self.local_max_message_size);
@@ -242,7 +259,7 @@
              debug!(
                  "New {} association (out-of-band: true)",
                  if client { "local" } else { "server" },
-@@ -395,7 +410,7 @@ impl RtcSctp {
+@@ -395,7 +426,7 @@ impl RtcSctp {
              set_state(&mut self.state, RtcSctpState::Established);
          } else if client {
              // Normal client path: initiate the SCTP association.
@@ -251,7 +268,7 @@
  
              debug!("New local association (out-of-band: false)");
              let (handle, mut assoc) = self
-@@ -425,7 +440,8 @@ impl RtcSctp {
+@@ -425,7 +456,8 @@ impl RtcSctp {
      /// Enable SNAP by pre-populating the init data.
      pub fn enable_snap(&mut self) {
          self.snap_enabled = true;
@@ -261,7 +278,7 @@
      }
  
      pub fn set_max_buffered_amount(&mut self, max_buffered_amount: usize) {
-@@ -440,7 +456,9 @@ impl RtcSctp {
+@@ -440,7 +472,9 @@ impl RtcSctp {
      /// Ensure the local SNAP INIT chunk is generated. Returns `false` if
      /// generation failed (degrades to non-SNAP).
      pub fn ensure_local_snap_init(&mut self) -> bool {
@@ -272,7 +289,7 @@
          if init_data.local_init_chunk().is_err() {
              self.snap_init = None;
              false
-@@ -490,7 +508,9 @@ impl RtcSctp {
+@@ -490,7 +524,9 @@ impl RtcSctp {
      /// Set the remote SNAP INIT from a base64 string. Returns `Ok(true)` if
      /// accepted, `Ok(false)` on decode error (degrades to non-SNAP).
      pub fn set_remote_snap_init_string(&mut self, value: &str) -> bool {
@@ -283,7 +300,7 @@
          match init_data.set_remote_init_string(value) {
              Ok(()) => true,
              Err(_) => {
-@@ -1170,7 +1190,7 @@ impl RtcSctp {
+@@ -1170,7 +1206,7 @@ impl RtcSctp {
          }
      }
  
@@ -292,7 +309,7 @@
          trace!("Push back transmit: {}", data.len());
          assert!(self.pushed_back_transmit.is_none());
          self.pushed_back_transmit = Some(data);
-@@ -1218,12 +1238,12 @@ impl RtcSctp {
+@@ -1218,12 +1254,12 @@ impl RtcSctp {
      }
  }
  
@@ -307,7 +324,7 @@
  }
  
  fn set_state(current_state: &mut RtcSctpState, state: RtcSctpState) {
-@@ -1478,9 +1498,20 @@ mod tests {
+@@ -1478,9 +1514,20 @@ mod tests {
  
      /// Helper to connect a client and server RtcSctp pair to Established state.
      fn connect_client_server() -> (RtcSctp, RtcSctp) {
@@ -330,7 +347,7 @@
  
          client.init(true, now, None, None).unwrap();
          server.init(false, now, None, None).unwrap();
-@@ -1535,6 +1566,118 @@ mod tests {
+@@ -1535,6 +1582,147 @@ mod tests {
          (client, server)
      }
  
@@ -425,6 +442,35 @@
 +            .as_ref()
 +            .unwrap();
 +        assert_eq!(u32::from_be_bytes(init[8..12].try_into().unwrap()), 32768);
++    }
++
++    #[test]
++    fn direct_snap_rejects_an_oversized_local_window_before_connecting() {
++        let limits = SctpReceiveLimits::new(8192, 32768, 64, 8);
++        let mut sctp = RtcSctp::with_receive_limits(
++            DATAGRAM_MTU_TARGET,
++            limits.max_message_size(),
++            Some(limits),
++        );
++        let now = Instant::now();
++        let remote = SctpInitData::new().local_init_chunk().unwrap();
++        let mut local = SctpInitData::new();
++        local.local_init_chunk().unwrap();
++        local.set_remote_init_chunk(remote.clone());
++
++        let err = sctp.init(true, now, Some(local), None).unwrap_err();
++        assert!(
++            err.to_string()
++                .contains("receive window exceeds configured limit")
++        );
++        assert!(!sctp.is_inited());
++        assert!(sctp.assoc.is_none());
++
++        let mut local = SctpInitData::with_receive_limits(limits);
++        local.local_init_chunk().unwrap();
++        local.set_remote_init_chunk(remote);
++        sctp.init(true, now, Some(local), None).unwrap();
++        assert_eq!(sctp.state, RtcSctpState::Established);
 +    }
 +
 +    #[test]

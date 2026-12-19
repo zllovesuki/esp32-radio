@@ -127,3 +127,20 @@ fn hard_udp_send_failure_is_returned_after_queued_protocol_output_is_drained() {
     assert!(attempts > 0, "close emitted no network packets");
     assert_eq!(error.to_string(), "UDP send failed");
 }
+
+#[test]
+fn a_full_udp_socket_drops_datagrams_and_finishes_draining() {
+    let (mut peer, _remote) = connected_peer();
+    peer.rtc.close().unwrap();
+    let mut attempts = 0;
+    peer.drain_with(|_, _| {
+        attempts += 1;
+        Err(ErrorKind::WouldBlock.into())
+    })
+    .unwrap();
+    assert!(attempts > 0, "close emitted no network packets");
+    assert!(matches!(
+        peer.rtc.poll_output().unwrap(),
+        Output::Timeout(_)
+    ));
+}

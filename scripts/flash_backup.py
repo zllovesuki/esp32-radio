@@ -5,11 +5,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 
 from project import ROOT
+from serial_device import device_identity, native_usb_port
 
 FLASH_BYTES = 32 * 1024 * 1024
 IMAGE_NAME = "factory-flash-32mb.bin"
@@ -28,7 +30,7 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def require_backup(directory=None):
+def _verified_backup(directory):
     directory = Path(directory) if directory is not None else backup_directory()
     image = directory / IMAGE_NAME
     try:
@@ -42,7 +44,57 @@ def require_backup(directory=None):
         valid = False
     if not valid:
         raise ValueError(f"No valid saved backup in {directory}. Run make backup before the first flash.")
+    return image, record
+
+
+def require_backup(directory=None):
+    """Validate the saved bytes offline, without selecting a device."""
+    image, _ = _verified_backup(directory)
     return image
+
+
+def _require_identity(port):
+    identity = device_identity(port)
+    if not identity:
+        raise ValueError("Cannot identify the selected board. Connect its native USB port and check ESP32_PORT.")
+    return identity
+
+
+def _legacy_verification_matches(image, serial):
+    """The earliest portless records kept the board MAC in esptool's verification log."""
+    try:
+        log = image.with_name("flash-backup-verify.log").read_text()
+    except (OSError, UnicodeError):
+        return False
+    lines = [" ".join(line.split()) for line in log.splitlines()]
+    macs = [line.removeprefix("MAC:").strip().lower() for line in lines if line.startswith("MAC:")]
+    modes = [line for line in lines if line.startswith("USB mode:")]
+    checks = [line for line in lines if line.startswith(("Verifying ", "Verification "))]
+    return (re.fullmatch(r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}", serial) is not None
+            and macs == [serial.lower()]
+            and modes == ["USB mode: USB-Serial/JTAG"]
+            and len(checks) == 2
+            and re.fullmatch(rf"Verifying {FLASH_BYTES:#x} \({FLASH_BYTES}\) bytes at 0x00000000 in flash "
+                             rf"against '(?:[^']*/)?{re.escape(IMAGE_NAME)}'\.\.\.", checks[0]) is not None
+            and checks[1] == "Verification successful (digest matched).")
+
+
+def require_device_backup(port, directory=None):
+    """Return the USB identity only after matching it to the verified backup."""
+    image, record = _verified_backup(directory)
+    identity = _require_identity(port)
+    if "device_identity" in record:
+        matches = record["device_identity"] == identity
+    else:
+        # Older records may contain the serial in the native by-id path. A tty number is reusable.
+        serial = identity.split(":", 3)[3]
+        if "port" in record:
+            matches = record["port"] == native_usb_port(serial)
+        else:
+            matches = _legacy_verification_matches(image, serial)
+    if not matches:
+        raise ValueError("Cannot match the saved backup to the selected board. Check ESP32_PORT and RADIO_BACKUP_DIR.")
+    return identity
 
 
 def create_backup(directory, port, run=None):
@@ -59,6 +111,7 @@ def create_backup(directory, port, run=None):
         image, record = directory / IMAGE_NAME, directory / RECORD_NAME
         if image.exists() or record.exists():
             raise ValueError("A backup already exists. Use make backup-check to check it; choose a different RADIO_BACKUP_DIR for another board.")
+        identity = _require_identity(port)
         with tempfile.TemporaryDirectory(prefix=".backup-", dir=directory) as temporary:
             saved = Path(temporary) / IMAGE_NAME
             saved.touch(mode=0o600)
@@ -75,6 +128,7 @@ def create_backup(directory, port, run=None):
                 "sha256": sha256(saved),
                 "chip": "ESP32-S3",
                 "port": port,
+                "device_identity": identity,
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "verification": "esptool verify-flash",
                 "verified_against_device_flash": True,

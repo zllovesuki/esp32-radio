@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """Flash firmware and music, or either alone, then reboot. Requires a verified saved backup."""
 import argparse
-from contextlib import nullcontext
-from serial_device import device_port, device_identity
+from serial_device import device_port
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 from project import ROOT, build_dir
-from flash_backup import require_backup
+from flash_backup import require_device_backup
 from music_partition import MUSIC_BYTES, MUSIC_OFFSET, require_music_partition
 from flash_cache import FlashCache, flash_images, layout_digest
 
@@ -21,8 +20,9 @@ def main():
     args = parser.parse_args()
     build = build_dir()
     try:
-        require_backup()
-    except ValueError as error:
+        port = device_port()
+        identity = require_device_backup(port)
+    except (RuntimeError, ValueError) as error:
         raise SystemExit(str(error)) from None
     if not args.firmware_only:
         music = ROOT / "artifacts/radio/music.bin"
@@ -36,10 +36,8 @@ def main():
         images.append((MUSIC_OFFSET, music))
     if any(not path.is_file() for _, path in images):
         raise SystemExit("Build the selected firmware and prepare music before flashing")
-    port = device_port()
-    identity = device_identity(port)
-    cache = FlashCache(identity, "") if identity else None
-    with cache.locked() if cache else nullcontext():
+    cache = FlashCache(identity, "")
+    with cache.locked():
         if args.music_only:
             # Read the installed table; a locally built table does not prove migration.
             with tempfile.TemporaryDirectory(prefix="radio-partition-") as directory:
@@ -53,8 +51,7 @@ def main():
         require_music_partition(table)
         command = [sys.executable, "-m", "esptool", "--chip", "esp32s3", "--port", port,
                    "--baud", "460800", "--before", "default-reset", "--after", "hard-reset"]
-        if cache:
-            cache.layout = layout_digest(table)
+        cache.layout = layout_digest(table)
         result = flash_images(images, command, subprocess.run, cache, args.full)
     raise SystemExit(result)
 

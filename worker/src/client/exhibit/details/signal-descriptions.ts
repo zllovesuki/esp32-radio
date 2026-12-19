@@ -9,6 +9,11 @@ export const descriptions: Record<Selection, { title: string; body: string; chai
     title: 'Opus audio',
     body: 'The board sends stereo Opus packets every 20 ms. The SFU forwards them to each listener’s device for decoding. Songs advance through the board’s playlist. Volume and mute affect only you; playback controls affect everyone.',
   },
+  phone: {
+    title: 'Phone dial-in',
+    chain: 'ESP32-S3 → Cloudflare SFU → SIP → Telephone',
+    body: 'Cloudflare mixes the board’s Opus track into a separate 8 kHz phone call for each listener. Twilio collects the PIN. The radio never plays or records your voice. Telephone audio between Twilio and Cloudflare is unencrypted.',
+  },
   spectrum: {
     title: 'Live spectrum',
     chain: 'Opus copy → PCM → Hann window → FFT → 32 bands',

@@ -46,7 +46,9 @@ try {
           ? 'source-wifi'
           : segment === 'source'
             ? `source-${branch}`
-            : `sfu-${branch}`;
+            : branch === 'phone'
+              ? 'sfu-audio'
+              : `sfu-${branch}`;
         const endAnchor = mobile
           ? 'sfu-input'
           : segment === 'source'
@@ -78,7 +80,8 @@ try {
     }));
     assert.equal(metrics.overflow, false);
     assert.ok(metrics.motion.every((x) => x === 'none'));
-    assert.equal(metrics.wires.length, width >= 1024 ? 6 : 1);
+    assert.equal(metrics.wires.length, width >= 1024 ? 7 : 1);
+    assert.equal(await page.getByText('SIP not configured').count(), 1);
     assert.ok(metrics.wires.every((wire) => wire.startDistance < 0.75 && wire.endDistance < 0.75));
     assert.equal(
       metrics.wires.filter((wire) => wire.branch === 'robot').length,

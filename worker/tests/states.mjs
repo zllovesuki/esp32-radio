@@ -98,6 +98,12 @@ try {
       };
       const idle = await measure();
       assert.equal(idle.overflow, false);
+      await patch({
+        room: { ...room, phone: { number: '+12025550100', callers: 0, pin: '123456' } },
+      });
+      assert.equal(await page.getByText('123456').count(), 1);
+      assert.equal(await page.locator('a[href="tel:+12025550100"]').count(), 1);
+      await patch({ room });
       await page.locator('#connect').click();
       const connecting = await measure();
       assert.equal(connecting.overflow, false);
@@ -195,6 +201,20 @@ try {
           true,
         );
       }
+      const phone = {
+        number: '+12025550100',
+        callers: 2,
+        pin: '001234',
+      };
+      await patch({ room: { ...room, phone, controller: 'listener' } });
+      assert.equal((await measure()).overflow, false);
+      assert.equal(await page.getByText('2 CALLERS').count(), 1);
+      assert.equal(await page.locator('.wire-phone .wire-flow').count(), width >= 1024 ? 1 : 0);
+      assert.equal(await page.locator('a[href="tel:+12025550100"]').count(), 1);
+      await page.getByRole('button', { name: 'End all calls' }).click();
+      assert.equal(await page.evaluate(() => window.exhibitFixture.calls().at(-1)), 'end');
+      await patch({ room: { ...room, online: false, phone: { ...phone, pin: null, callers: 0 } } });
+      assert.equal(await page.getByText('001234').count(), 0);
       await patch({ nowPlaying, room, audioBlocked: false });
       await page.locator('#connect').click();
       const disconnected = await measure();

@@ -170,7 +170,7 @@ try {
     assert.ok(sample.audioTime > 1);
     assert.equal(sample.overflow, false);
   }
-  assert.equal(result.receivers[0].wires, 6);
+  assert.equal(result.receivers[0].wires, 7);
   assert.ok(result.receivers[0].liveWires >= 6);
   await pages[0].getByRole('button', { name: 'Spectrum', exact: true }).click();
   await pages[0].getByRole('heading', { name: 'Live spectrum' }).waitFor();
@@ -269,6 +269,7 @@ try {
   for (let i = 0; i < pages.length; i++) {
     await pages[i].screenshot({
       path: new URL(i ? 'mobile-live.png' : 'desktop-live.png', output).pathname,
+      mask: [pages[i].getByTestId('dial-in-details')],
       fullPage: true,
     });
   }
@@ -283,14 +284,16 @@ try {
   result.error = error.message;
   process.exitCode = 1;
   for (let i = 0; i < pages.length; i++) {
-    result[`page${i}`] = (
-      await pages[i]
-        .locator('body')
-        .innerText()
-        .catch(() => '')
-    ).slice(-1800);
+    result[`page${i}`] = await pages[i]
+      .locator('[role="status"], [role="alert"]')
+      .allInnerTexts()
+      .catch(() => []);
     await pages[i]
-      .screenshot({ path: new URL(`failure-${i}.png`, output).pathname, fullPage: true })
+      .screenshot({
+        path: new URL(`failure-${i}.png`, output).pathname,
+        fullPage: true,
+        mask: [pages[i].getByTestId('dial-in-details')],
+      })
       .catch(() => {});
   }
 } finally {

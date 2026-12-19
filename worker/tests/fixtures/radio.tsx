@@ -35,6 +35,9 @@ export function useFixtureRadio() {
   window.exhibitFixture = { patch, calls: () => calls.current };
   const actions: RadioActions = {
     login: async () => {},
+    endCalls: async () => {
+      calls.current.push('end');
+    },
     connect: async () => {
       calls.current.push('connect');
       patch({ phase: 'connecting', message: 'Opening data channels…' });

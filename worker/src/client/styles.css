@@ -16,6 +16,7 @@
   --color-leaf: oklch(98.5% 0.006 106);
   --color-core: oklch(91.5% 0.018 133);
   --color-audio: oklch(50% 0.112 246);
+  --color-phone: oklch(49% 0.125 304);
   --color-spectrum: oklch(49% 0.085 168);
   --color-robot: oklch(51% 0.119 44);
   --color-error: oklch(46% 0.15 30);
@@ -75,6 +76,9 @@
 }
 .wire-audio {
   color: var(--color-audio);
+}
+.wire-phone {
+  color: var(--color-phone);
 }
 .wire-spectrum {
   color: var(--color-spectrum);

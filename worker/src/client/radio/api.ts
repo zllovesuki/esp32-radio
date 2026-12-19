@@ -77,6 +77,7 @@ export function createRadioApi(fetcher: typeof fetch = (...args) => fetch(...arg
       request(`/viewers/${member.id}/heartbeat`, controllerSchema, {}, member),
     claimControl: (member: ViewerCredentials) =>
       request(`/viewers/${member.id}/claim`, controllerSchema, {}, member),
+    endCalls: () => request('/phone', okSchema, { action: 'end' }),
     releaseControl: (member: ViewerCredentials) =>
       request(`/viewers/${member.id}/release`, controllerSchema, {}, member),
     leaveViewer: (member: ViewerCredentials) =>

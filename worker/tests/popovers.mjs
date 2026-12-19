@@ -27,6 +27,7 @@ try {
       '[aria-labelledby="board-title"] button',
       '[aria-label="Cloudflare Realtime SFU relay"] button',
       '[data-anchor="leaf-audio"] button[aria-haspopup]',
+      '[data-anchor="leaf-phone"] button[aria-haspopup]',
       '[data-anchor="leaf-spectrum"] button[aria-haspopup]',
       '[data-anchor="leaf-robot"] button[aria-haspopup]',
     ]) {

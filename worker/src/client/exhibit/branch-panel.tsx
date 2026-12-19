@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import { Icon } from '@/client/ui/icons.tsx';
 import { anchors, branchStyles } from './diagram/diagram-model.ts';
-import type { Branch, ExplanationTrigger } from './diagram/diagram-model.ts';
+import type { Output, ExplanationTrigger } from './diagram/diagram-model.ts';
 
 type HeadingProps = ExplanationTrigger & {
-  branch: Branch;
+  branch: Output;
+  status?: string;
   title: string;
   caption: string;
   live: boolean;
@@ -29,7 +30,7 @@ export function BranchPanel({
   );
 }
 
-function BranchHeading({ branch, title, caption, expanded, onSelect, live }: HeadingProps) {
+function BranchHeading({ branch, title, caption, expanded, onSelect, live, status }: HeadingProps) {
   return (
     <div className="mb-3.5 flex items-center justify-between gap-2">
       <button
@@ -58,7 +59,7 @@ function BranchHeading({ branch, title, caption, expanded, onSelect, live }: Hea
         className={`flex items-center gap-1 font-mono text-[8px] whitespace-nowrap text-muted [&_i]:size-1 [&_i]:rounded-full [&_i]:bg-current ${live ? 'text-(--branch)' : ''}`}
       >
         <i />
-        {live ? 'LIVE' : 'IDLE'}
+        {status ?? (live ? 'LIVE' : 'IDLE')}
       </span>
     </div>
   );

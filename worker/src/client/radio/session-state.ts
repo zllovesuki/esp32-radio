@@ -6,7 +6,7 @@ import type { SpectrumFrame } from './protocol.ts';
 export type SignalBuffer = { frame?: SpectrumFrame; at: number; count: number };
 export type ConnectionPhase = 'idle' | 'connecting' | 'connected';
 export type AccessState = 'checking' | 'required' | 'ready';
-export type IssueSource = 'status' | 'heartbeat' | 'connection' | 'control';
+export type IssueSource = 'status' | 'heartbeat' | 'connection' | 'control' | 'phone';
 export type CommandAck = {
   state: 'idle' | 'pending' | 'confirmed' | 'error';
   text: string;
@@ -25,6 +25,7 @@ export type SessionState = {
   message: string;
   issues: Partial<Record<IssueSource, string>>;
   busy: boolean;
+  phoneBusy: boolean;
   ack: CommandAck;
   muted: boolean;
   volume: number;
@@ -42,6 +43,7 @@ export const initialState = (): SessionState => ({
   message: 'Checking the board…',
   issues: {},
   busy: false,
+  phoneBusy: false,
   ack: { state: 'idle', text: '', at: 0 },
   muted: false,
   volume: 0.45,

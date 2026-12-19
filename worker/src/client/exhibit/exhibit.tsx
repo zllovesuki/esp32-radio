@@ -5,12 +5,13 @@ import type { RadioActions } from '@/client/radio/use-radio.ts';
 import { Login } from '@/client/ui/login.tsx';
 import { BoardNode } from './board/board-node.tsx';
 import { AudioPanel } from './audio/audio-panel.tsx';
+import { PhonePanel } from './phone-panel.tsx';
 import { SpectrumPanel } from './spectrum/spectrum-panel.tsx';
 import { ControlsPanel } from './controls/controls-panel.tsx';
 import { SignalPopover } from './details/signal-popover.tsx';
 import { SfuNode } from './diagram/sfu-node.tsx';
 import { Wires } from './diagram/wires.tsx';
-import { BRANCHES, branchStyles } from './diagram/diagram-model.ts';
+import { branchStyles } from './diagram/diagram-model.ts';
 import type { ExplanationTrigger, Selection, SignalDetails } from './diagram/diagram-model.ts';
 
 /** Adapts the radio snapshot to the exhibit; panels receive only their own data and actions. */
@@ -40,6 +41,7 @@ export function Exhibit({
     state.issues.status ??
     state.issues.heartbeat;
   const active = {
+    phone: !!state.room.phone?.callers,
     audio: connected && state.audio.at > 0 && state.now - state.audio.at < 3000,
     spectrum: connected && signal.at > 0 && state.now - signal.at < 1200,
     robot: connected && state.telemetryAt > 0 && state.now - state.telemetryAt < 3000,
@@ -57,7 +59,7 @@ export function Exhibit({
           className="flex w-full justify-between gap-3 lg:w-auto lg:gap-5 [&_button]:flex [&_button]:min-h-10 [&_button]:items-center [&_button]:gap-1.5 [&_button]:text-[10px] sm:[&_button]:text-xs [&_button[aria-expanded=true]]:underline [&_button]:underline-offset-4 [&_i]:h-px [&_i]:w-3 [&_i]:bg-current"
           aria-label="Explore signal paths"
         >
-          {BRANCHES.map((branch) => (
+          {(['audio', 'phone', 'spectrum', 'robot'] as const).map((branch) => (
             <button
               key={branch}
               className={branchStyles[branch].text}
@@ -66,12 +68,14 @@ export function Exhibit({
               aria-expanded={selected === branch}
               aria-controls={selected === branch ? 'signal-detail' : undefined}
             >
-              <i />
+              <i className="max-sm:hidden" />
               {branch === 'robot'
                 ? 'Telemetry & commands'
                 : branch === 'audio'
                   ? 'Audio'
-                  : 'Spectrum'}
+                  : branch === 'phone'
+                    ? 'Dial-in'
+                    : 'Spectrum'}
             </button>
           ))}
         </div>
@@ -112,6 +116,16 @@ export function Exhibit({
             onToggleAudio={actions.toggleAudio}
             onVolumeChange={actions.setVolume}
             {...explanation('audio')}
+          />
+          <PhonePanel
+            phone={state.room.phone}
+            auth={state.auth}
+            online={state.room.online}
+            error={state.issues.phone}
+            paused={playback.paused}
+            busy={state.phoneBusy}
+            onEnd={actions.endCalls}
+            {...explanation('phone')}
           />
           <SpectrumPanel
             signal={signal}

@@ -15,6 +15,7 @@ export function useRadio() {
         toggleAudio: () => session.toggleAudio(),
         setVolume: (volume: number) => session.setVolume(volume),
         toggleControl: () => session.toggleControl(),
+        endCalls: () => session.endCalls(),
         send: (command: Command) => session.send(command),
       },
     };

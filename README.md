@@ -3,7 +3,8 @@
 An ESP32-S3 streams a shared music playlist through Cloudflare Realtime SFU.
 Browsers listen together, watch the live spectrum and hardware telemetry, and
 take turns controlling playback and the onboard RGB LED. The board needs only
-USB power; sound plays in the browser.
+USB power. Listeners can also [dial in by phone](worker/README.md#optional-phone-dial-in)
+when the host has connected a number.
 
 The Rust firmware uses str0m to publish one stereo Opus track and two application
 data channels.

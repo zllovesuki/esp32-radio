@@ -8,6 +8,7 @@ export function Icon({
     | 'play'
     | 'pause'
     | 'sound'
+    | 'phone'
     | 'muted'
     | 'restart'
     | 'arrow'
@@ -17,6 +18,9 @@ export function Icon({
     | 'control';
 }) {
   const paths = {
+    phone: (
+      <path d="M5 3h3l2 5-2 2a15 15 0 0 0 6 6l2-2 5 2v3a2 2 0 0 1-2 2A18 18 0 0 1 3 5a2 2 0 0 1 2-2Z" />
+    ),
     play: <path d="m8 5 11 7-11 7Z" />,
     pause: (
       <>

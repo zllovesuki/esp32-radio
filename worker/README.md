@@ -85,6 +85,53 @@ and stored state. Changes to persisted state need a migration and rollback plan.
 To roll back, run `./node_modules/.bin/wrangler rollback <version-id>` from
 `worker/`, after checking the [compatibility and cleanup constraints](../ERRATA.md).
 
+## Optional phone dial-in
+
+Leave `SIP_CONFIG_ID` blank for a browser-only installation. The diagram shows
+**SIP not configured**. Enabling dial-in uses the same SFU app and the existing
+`music` publication. The board needs no telephony code.
+
+1. Follow [Cloudflare's dial-in setup](https://developers.cloudflare.com/realtime/sfu/features/sip/receive-a-call/#create-a-dial-in-address)
+   to create an address in the board's SFU app. Set the webhook to the Worker's
+   public HTTPS URL ending in `/webhooks/sip`. Generate a fresh 64-character
+   lowercase hex signing secret. Save it as `SIP_SIGNING_SECRET` in the root
+   `.credential.env`. Copy the returned `id`, `username`, `password` and
+   `sipUri` into `SIP_CONFIG_ID`, `SIP_USERNAME`, `SIP_PASSWORD` and `SIP_URI`.
+   Save the password immediately. Cloudflare returns it only once.
+2. Set `TWILIO_PHONE_NUMBER` to a voice-capable number on a paid Twilio account
+   in E.164 format. Generate a separate random `TWILIO_WEBHOOK_PASSWORD`
+   using `openssl rand -hex 32`. The Worker needs no Twilio account token.
+   Restart the local server or deploy the Worker with these settings.
+3. Configure the number's incoming voice webhook to send an HTTPS POST to
+   `https://radio:WEBHOOK_PASSWORD@radio.example.com/webhooks/voice`.
+   Replace the host and password with your own. Twilio supports
+   [HTTP authentication](https://www.twilio.com/docs/usage/security#http-authentication).
+   Keep this URL private. The Worker returns TwiML to collect digits and dial
+   Cloudflare. Do not also route this number through a TwiML Bin.
+4. With music playing, sign in and look under **Dial in** for the number and
+   six-digit PIN. Call and enter the PIN. To try changing songs, select
+   **Start listening**, mute the browser locally and **Take control**.
+   Pausing the board sends silence to every listener.
+
+The line stays available while the board is online. Signed-in viewers can see
+the PIN or end all active calls without starting browser audio. Anyone with
+the number and PIN can call. Multiple callers can listen at once. Each call
+lasts up to ten minutes and uses no browser slot. Closing the browser leaves
+calls running. An offline board or a new publisher ends them. Each new
+publishing session gets a fresh PIN. The caller count reflects connected
+calls at the latest status refresh.
+
+Both provider endpoints must reach the same Worker as the board. Configure
+the number after the Worker is deployed and the board is online. To disable
+dial-in, disconnect the number first, end any active calls, then clear
+`SIP_CONFIG_ID` and redeploy.
+
+Twilio bills incoming and SIP minutes. Cloudflare's
+[SIP provider connection](https://developers.cloudflare.com/realtime/sfu/features/sip/providers/)
+uses TLS for signaling and unencrypted 8 kHz G.711 audio. Cloudflare publishes
+the caller's voice as a separate track. The radio never subscribes to it.
+Keep webhook bodies, TwiML responses, PINs and phone numbers out of logs.
+
 ## Code map
 
 | Location                                                                                  | Responsibility                                                |
@@ -97,6 +144,7 @@ To roll back, run `./node_modules/.bin/wrangler rollback <version-id>` from
 | [src/server/index.ts](src/server/index.ts), [routes/](src/server/routes/)                 | Authentication and Hono routing                               |
 | [robot-room.ts](src/server/robot-room.ts), [room-state.ts](src/server/room-state.ts)      | Durable Object coordination and persisted state               |
 | [sfu.ts](src/server/sfu.ts)                                                               | SFU timeouts, allocation receipts and validation              |
+| [phone.ts](src/server/phone.ts), [webhooks.ts](src/server/routes/webhooks.ts)             | Dial-in PINs, verified provider requests and call cleanup     |
 | [auth.ts](src/server/auth.ts), [http.ts](src/server/http.ts), [rpc.ts](src/server/rpc.ts) | Cookies, input validation and serializable errors             |
 
 ## Session and media flow

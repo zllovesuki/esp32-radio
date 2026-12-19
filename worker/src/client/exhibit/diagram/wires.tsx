@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { RefObject } from 'react';
 import { anchors } from './diagram-model.ts';
-import type { Branch, Selection } from './diagram-model.ts';
+import type { Branch, Output, Selection } from './diagram-model.ts';
 import { layoutWires } from './wire-layout.ts';
 import type { BranchPoints, Point, Wire, WireLayout } from './wire-layout.ts';
 
@@ -38,6 +38,7 @@ function measureLayout(root: HTMLDivElement, desktop: boolean): WireLayout {
   });
   return {
     mode: 'desktop',
+    phone: point(anchors.receivers.phone, 'left'),
     branches: { audio: branch('audio'), spectrum: branch('spectrum'), robot: branch('robot') },
   };
 }
@@ -49,7 +50,7 @@ export function Wires({
   returning,
 }: {
   container: RefObject<HTMLDivElement | null>;
-  active: Record<Branch, boolean>;
+  active: Record<Output, boolean>;
   selected: Selection | null;
   returning: boolean;
 }) {
@@ -73,12 +74,16 @@ export function Wires({
   return (
     <svg className="wires" aria-hidden="true">
       {wires.map((wire) => {
+        const feedsPhone = wire.branch === 'audio' && wire.segment === 'source';
         const lit =
-          wire.branch === 'wifi' ? Object.values(active).some(Boolean) : active[wire.branch];
+          wire.branch === 'wifi'
+            ? Object.values(active).some(Boolean)
+            : active[wire.branch] || (feedsPhone && active.phone);
         const reverse = returning && (wire.branch === 'robot' || wire.branch === 'wifi');
         const dim =
           selected &&
           selected !== wire.branch &&
+          !(feedsPhone && selected === 'phone') &&
           wire.branch !== 'wifi' &&
           selected !== 'sfu' &&
           selected !== 'board';

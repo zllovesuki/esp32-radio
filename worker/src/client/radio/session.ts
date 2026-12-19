@@ -117,7 +117,7 @@ export class RadioSession {
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         this.issue('status');
-        this.update({ auth: 'required' });
+        this.update({ auth: 'required', room: { ...this.state.room, phone: undefined } });
         if (this.member) await this.disconnect('Enter the viewer password to reconnect.');
       } else {
         this.issue('status', 'Radio service unavailable. Retrying shortly.');
@@ -302,6 +302,21 @@ export class RadioSession {
       if (this.member === member) this.issue('control', errorText(error));
     } finally {
       if (this.member === member) this.update({ busy: false });
+    }
+  }
+
+  async endCalls() {
+    if (this.state.auth !== 'ready' || !this.state.room.phone?.callers || this.state.phoneBusy)
+      return;
+    this.issue('phone');
+    this.update({ phoneBusy: true });
+    try {
+      await this.api.endCalls();
+      await this.refreshStatus();
+    } catch (error) {
+      this.issue('phone', errorText(error));
+    } finally {
+      this.update({ phoneBusy: false });
     }
   }
 

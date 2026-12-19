@@ -33,11 +33,35 @@ function stubApi(overrides: Partial<RadioApi> = {}): RadioApi {
     renegotiateViewer: async () => ({ ok: true }),
     heartbeatViewer: async () => ({ controller: null }),
     claimControl: async () => ({ controller: joined.id }),
+    endCalls: async () => ({ ok: true }),
     releaseControl: async () => ({ controller: null }),
     leaveViewer: async () => ({ ok: true }),
     ...overrides,
   };
 }
+
+test('phone participation is independent of a browser audio session', async () => {
+  let callers = 2;
+  const session = new RadioSession(
+    stubApi({
+      getStatus: async () => ({
+        ...status,
+        phone: { number: '+12025550100', pin: '001234', callers },
+      }),
+      endCalls: async () => {
+        callers = 0;
+        return { ok: true };
+      },
+    }),
+  );
+  await session.refreshStatus();
+  assert.equal(session.getSnapshot().room.phone?.callers, 2);
+  await session.endCalls();
+  assert.equal(session.getSnapshot().room.phone?.callers, 0);
+  assert.equal(session.getSnapshot().room.phone?.pin, '001234');
+  assert.equal(session.getSnapshot().phase, 'idle');
+  assert.equal(session.getSnapshot().room.controller, null);
+});
 
 test('a successful status retry clears the failed status operation', async () => {
   let fail = true;

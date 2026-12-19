@@ -1,28 +1,23 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
-import { chromium } from 'playwright-core';
-await fs.mkdir('../artifacts/worker', { recursive: true });
-const browser = await chromium.connectOverCDP(
-  process.env.RADIO_CDP_URL ?? 'http://127.0.0.1:19223',
-);
-const contexts = [],
-  result = { cases: [] },
-  errors = [];
-try {
+import { runOfflineTest } from './helpers/browser.ts';
+
+type PopoverCase = {
+  width: number;
+  selector: string;
+  contained: boolean;
+  escape: boolean;
+  focusRestored: boolean;
+  outsideDismiss: boolean;
+};
+const result: { cases: PopoverCase[] } = { cases: [] };
+
+await runOfflineTest('popovers', result, async (openPage) => {
   for (const width of [320, 390, 1380]) {
-    const context = await browser.newContext({
+    const page = await openPage({
       viewport: { width, height: 844 },
-      reducedMotion: 'reduce',
       isMobile: width < 600,
       hasTouch: width < 600,
     });
-    contexts.push(context);
-    await context.route('**/api/status', (route) =>
-      route.fulfill({ json: { online: false, viewers: 0, controller: null, generation: null } }),
-    );
-    const page = await context.newPage();
-    page.on('pageerror', (e) => errors.push(e.message));
-    await page.goto(process.env.RADIO_TEST_URL ?? 'http://localhost:11880');
     for (const selector of [
       '[aria-labelledby="board-title"] button',
       '[aria-label="Cloudflare Realtime SFU relay"] button',
@@ -39,7 +34,11 @@ try {
       await page.waitForTimeout(100);
       const box = await popup.boundingBox();
       assert.ok(
-        box.x >= 10 && box.y >= 10 && box.x + box.width <= width - 10 && box.y + box.height <= 846,
+        box &&
+          box.x >= 10 &&
+          box.y >= 10 &&
+          box.x + box.width <= width - 10 &&
+          box.y + box.height <= 846,
         JSON.stringify({ width, selector, box }),
       );
       assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
@@ -68,19 +67,4 @@ try {
     if (width === 1380) assert.equal(await page.locator('.wire-robot .wire-track').count(), 2);
     assert.equal(await page.getByText('REAL HARDWARE. REAL SIGNALS.', { exact: true }).count(), 0);
   }
-  assert.deepEqual(errors, []);
-  result.passed = true;
-} catch (error) {
-  result.passed = false;
-  result.error = error.message;
-  process.exitCode = 1;
-} finally {
-  result.errors = errors;
-  await fs.writeFile(
-    '../artifacts/worker/popovers-result.json',
-    JSON.stringify(result, null, 2) + '\n',
-  );
-  console.log(JSON.stringify(result));
-  for (const c of contexts) await c.close();
-  await browser.close();
-}
+});

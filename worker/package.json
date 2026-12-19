@@ -8,14 +8,14 @@
     "preview": "vite preview",
     "types": "wrangler types",
     "check": "npm run types && npm run typecheck && npm test && npm run format:check",
-    "test": "node --import ./dev/register-aliases.mjs --test src/client/radio/*.test.ts src/shared/contracts/*.test.ts src/server/*.test.ts dev/*.test.ts",
+    "test": "node --import ./dev/register-aliases.ts --test src/client/radio/*.test.ts src/shared/contracts/*.test.ts src/server/*.test.ts dev/*.test.ts",
     "dry-run": "wrangler deploy --dry-run",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc -p tsconfig.app.json && tsc -p tsconfig.node.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.test.json && tsc -p tsconfig.runtime-test.json",
     "test:worker": "vitest run",
     "test:worker:watch": "vitest",
-    "test:bundle": "node --import ./dev/register-aliases.mjs --test tests/bundle.test.mjs"
+    "test:bundle": "node --import ./dev/register-aliases.ts --test tests/bundle.test.ts"
   },
   "dependencies": {
     "@floating-ui/react": "0.27.20",

@@ -1,6 +1,6 @@
 # Exhibit application
 
-This directory owns the React frontend and Cloudflare backend.
+See README.md for the code map, development commands and deployment procedure.
 
 Use Tailwind v4 utilities for layout, typography, controls, and responsive
 behavior. Keep custom CSS focused on theme tokens and drawing effects.
@@ -28,8 +28,9 @@ generation; old SFU sessions expire independently and must not block a new boot.
 Status polling must not postpone an existing alarm. Firmware API paths and
 data-channel formats must remain compatible with the connected board.
 
-Check with make check, make test-worker and make test-worker-bundle from the root. Live tests in
-tests/live.mjs require the board, SFU, credentials, and a Chrome CDP endpoint.
+Check with make check, make test-worker and make test-worker-bundle from the root.
+Use TypeScript for new tests. The two-listener test in tests/live.ts changes
+playback and the physical LED. Check for listeners and callers before running it.
 Document integration workarounds in ../ERRATA.md.
 
 Use @/, @dev/ and @tests/ for imports across directories; the shared alias map

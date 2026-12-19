@@ -2,7 +2,7 @@ import { registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { aliases } from './aliases.ts';
 
-const roots = Object.entries(aliases).map(([alias, directory]) => [
+const roots: [string, URL][] = Object.entries(aliases).map(([alias, directory]) => [
   `${alias}/`,
   pathToFileURL(`${directory}/`),
 ]);

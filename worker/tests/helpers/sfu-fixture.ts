@@ -57,7 +57,9 @@ export function createSfu(respond: Responder = () => undefined) {
   return {
     calls,
     allocations: () => allocated,
-    async fetch(request: Request): Promise<Response> {
+    async fetch(
+      request: Pick<Request, 'url' | 'text'> & { headers: Pick<Headers, 'get'> },
+    ): Promise<Response> {
       const url = new URL(request.url);
       if (
         url.hostname !== 'rtc.live.cloudflare.com' ||

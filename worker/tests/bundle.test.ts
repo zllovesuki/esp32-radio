@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createHarness } from './helpers/sfu.mjs';
+import { createHarness } from './helpers/sfu.ts';
 
 test(
   'production bundle authenticates, expires leases and replaces obsolete sessions independently',
@@ -16,6 +16,11 @@ test(
     await h.start();
     assert.equal((await h.status()).phone, undefined);
     assert.equal((await h.call('/phone', { action: 'end' })).status, 409);
+    for (const path of ['voice', 'sip']) {
+      const response = await h.webhook(path);
+      assert.equal(response.status, 404);
+      await response.text();
+    }
     const viewer = await h.viewer();
     assert.equal((await h.call(`/viewers/${viewer.id}/claim`, {}, viewer.owner)).status, 200);
     const deadline = Date.now() + 28000;

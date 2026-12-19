@@ -1,12 +1,11 @@
 // Actual App rendering with a fixture at its public React/session boundary.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { chromium } from 'playwright-core';
-const output = new URL('../../artifacts/worker/', import.meta.url);
-await fs.mkdir(output, { recursive: true });
-const browser = await chromium.connectOverCDP(
-  process.env.RADIO_CDP_URL ?? 'http://127.0.0.1:19223',
-);
+import type { SessionState } from '@/client/radio/session-state.ts';
+import type { Telemetry } from '@/shared/contracts/robot.ts';
+import { connectBrowser, output, testUrl, waitForPaint } from './helpers/browser.ts';
+
+const browser = await connectBrowser();
 const results = [];
 const track = { title: 'Morning Radio', artist: 'Example Artist', durationMs: 240000 };
 const nowPlaying = { revision: 1, trackIndex: 0, trackCount: 4, track };
@@ -18,7 +17,7 @@ const room = {
   track,
   nowPlaying,
 };
-const telemetry = {
+const telemetry: Telemetry = {
   event: 'telemetry',
   firmware: 'fixture',
   sequence: 1,
@@ -52,11 +51,13 @@ const selectors = {
   sound: '[aria-label="Mute"], [aria-label="Unmute"], [aria-label="Enable sound"]',
   volume: '[aria-label="Listening volume"]',
 };
-const near = (a, b, label) => assert.ok(Math.abs(a - b) < 0.6, `${label}: ${a} → ${b}`);
+const near = (a: number, b: number, label: string) =>
+  assert.ok(Math.abs(a - b) < 0.6, `${label}: ${a} → ${b}`);
 try {
   for (const width of [320, 390, 768, 1024, 1380]) {
+    const height = width === 320 ? 640 : width < 1024 ? 844 : 768;
     const context = await browser.newContext({
-      viewport: { width, height: 900 },
+      viewport: { width, height },
       reducedMotion: 'reduce',
     });
     try {
@@ -67,10 +68,10 @@ try {
           body: 'export { useFixtureRadio as useRadio } from "/tests/fixtures/radio.tsx";',
         }),
       );
-      const page = await context.newPage(),
-        errors = [];
+      const page = await context.newPage();
+      const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
-      await page.goto(process.env.RADIO_TEST_URL ?? 'http://localhost:11880');
+      await page.goto(testUrl);
       await page.getByTestId('track-title').waitFor();
       await page.evaluate(() => document.fonts.ready);
       const measure = async () =>
@@ -78,32 +79,51 @@ try {
           (selectors) => ({
             overflow: document.documentElement.scrollWidth > innerWidth,
             boxes: Object.fromEntries(
-              Object.entries(selectors).map(([key, selector]) => [
-                key,
-                (() => {
-                  const box = document.querySelector(selector).getBoundingClientRect();
-                  return { ...box.toJSON(), x: box.x + scrollX, y: box.y + scrollY };
-                })(),
-              ]),
+              Object.entries(selectors).map(([key, selector]) => {
+                const element = document.querySelector(selector);
+                if (!element) throw new Error(`Missing element ${selector}`);
+                const { x, y, width, height } = element.getBoundingClientRect();
+                return [key, { x: x + scrollX, y: y + scrollY, width, height }] as const;
+              }),
             ),
           }),
           selectors,
         );
-      const patch = async (data) => {
+      const patch = async (data: Partial<SessionState>) => {
         await page.evaluate((data) => window.exhibitFixture.patch(data), data);
-        await page.evaluate(
-          () =>
-            new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-        );
+        await waitForPaint(page);
       };
       const idle = await measure();
       assert.equal(idle.overflow, false);
+      assert.equal(await page.getByRole('progressbar').getAttribute('aria-valuenow'), null);
       await patch({
         room: { ...room, phone: { number: '+12025550100', callers: 0, pin: '123456' } },
       });
       assert.equal(await page.getByText('123456').count(), 1);
       assert.equal(await page.locator('a[href="tel:+12025550100"]').count(), 1);
+      const phoneIcon = page
+        .locator('[data-anchor="sfu-audio"]')
+        .getByRole('img', { name: 'Phone dial-in' });
+      assert.equal(await phoneIcon.isVisible(), width < 1024);
+      const visible = ['#connect', 'a[href^="tel:"]'];
+      if (width >= 1024) visible.push('.pcb', '[data-anchor="sfu-input"]');
+      for (const selector of visible) {
+        const box = await page.locator(selector).boundingBox();
+        assert.ok(
+          box && box.y >= 0 && box.y + box.height <= height,
+          `${selector} outside ${width} × ${height}`,
+        );
+      }
+      await patch({
+        room: { ...room, phone: { number: '+12025550100', callers: 1, pin: '123456' } },
+      });
+      assert.equal(await page.locator('[data-wire="audio-source"] .wire-flow').count(), 1);
+      assert.equal(
+        await page.locator('.wire-spectrum .wire-flow, .wire-robot .wire-flow').count(),
+        0,
+      );
       await patch({ room });
+      assert.equal(await phoneIcon.isVisible(), false);
       await page.locator('#connect').click();
       const connecting = await measure();
       assert.equal(connecting.overflow, false);
@@ -119,6 +139,10 @@ try {
         message: 'Connected to the board.',
       });
       const connected = await measure();
+      assert.equal(
+        await page.getByRole('progressbar').getAttribute('aria-valuenow'),
+        String(telemetry.positionMs),
+      );
       for (const next of [connecting, connected]) {
         for (const key of ['audio', 'spectrum', 'controls']) {
           near(idle.boxes[key].y, next.boxes[key].y, `${width} ${key} connection y`);
@@ -144,6 +168,7 @@ try {
         await patch({ ack: { state: 'idle', text: '', at: 0 } });
         await page.locator(selector).focus();
         await page.keyboard.press('Enter');
+        assert.equal(await page.locator('[data-wire="robot-source"] .wire-return').count(), 1);
         assert.equal(
           await page.locator(selector).evaluate((el) => el === document.activeElement),
           true,
@@ -192,7 +217,7 @@ try {
         await dialog.waitFor();
         assert.equal(await dialog.getByRole('heading').textContent(), changed.title);
         const box = await dialog.boundingBox();
-        assert.ok(box.x >= 0 && box.x + box.width <= width);
+        assert.ok(box && box.x >= 0 && box.x + box.width <= width);
         await page.keyboard.press('Escape');
         assert.equal(
           await page

@@ -24,7 +24,10 @@ export async function createHarness(t, respond) {
             },
           ],
           compatibilityDate: '2026-09-12',
-          bindings,
+          // Model the default browser-only deployment. The runtime suite opts into dial-in.
+          bindings: Object.fromEntries(
+            Object.entries(bindings).filter(([name]) => !/^(SIP|TWILIO)_/.test(name)),
+          ),
           durableObjects: { ROBOTS: { className: 'RobotRoom', useSQLite: true } },
           outboundService: (request) => sfu.fetch(request),
         },

@@ -29,7 +29,7 @@ help:
 	  'make test-worker    Run Worker/RPC tests in the Vitest runtime' \
 	  'make test-worker-bundle Check the production bundle and real lease alarm' \
 	  'make deploy-dry-run Validate Worker deployment' \
-	  'make deploy         Deploy the Worker and its four production secrets' \
+	  'make deploy         Deploy the Worker and its configured secrets' \
 	  'Set SIGNALING_URL to the HTTPS origin of your deployed Worker.'
 
 setup: setup-firmware setup-web

@@ -74,7 +74,7 @@ make deploy-dry-run
 make deploy
 ```
 
-The deploy helper reads the four declared secrets directly from the root
+The deploy helper reads the configured Worker secrets directly from the root
 `.credential.env` and uses Vite's generated Worker configuration. Only
 `dist/client/` contains public assets; Worker output
 can contain a private `.dev.vars` for local preview. Do not publish `dist/` as

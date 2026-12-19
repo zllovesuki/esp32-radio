@@ -15,7 +15,19 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RobotRoom"] }],
   "vars": { "ROBOT_NAME": "s3-90e5b1d0c0e4" },
   "secrets": {
-    "required": ["REALTIME_APP_ID", "REALTIME_APP_TOKEN", "DEVICE_TOKEN", "VIEWER_PASSWORD"],
+    "required": [
+      "REALTIME_APP_ID",
+      "REALTIME_APP_TOKEN",
+      "DEVICE_TOKEN",
+      "VIEWER_PASSWORD",
+      "SIP_CONFIG_ID",
+      "SIP_SIGNING_SECRET",
+      "SIP_USERNAME",
+      "SIP_PASSWORD",
+      "SIP_URI",
+      "TWILIO_PHONE_NUMBER",
+      "TWILIO_WEBHOOK_PASSWORD",
+    ],
   },
-  // Production secrets: REALTIME_APP_ID, REALTIME_APP_TOKEN, DEVICE_TOKEN, VIEWER_PASSWORD.
+  // Vite omits the phone bindings when SIP_CONFIG_ID is unset.
 }

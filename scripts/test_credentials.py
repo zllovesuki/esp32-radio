@@ -171,6 +171,28 @@ class CredentialTests(unittest.TestCase):
         self.assertEqual(result.exception.code, 0)
         self.assertEqual(uploaded, [{key: changed[key] for key in WORKER_KEYS}])
 
+    def test_optional_dial_in_exports_no_account_credentials(self):
+        values = {**BASE, **TOKENS, "TWILIO_ACCOUNT_SID": "account", "TWILIO_AUTH_TOKEN": "private"}
+        write_env(self.source, values)
+        self.assertEqual(set(worker_secrets(self.root)), set(WORKER_KEYS))
+        write_env(self.source, {**values, "SIP_CONFIG_ID": "phone"})
+        with self.assertRaisesRegex(SystemExit, "Missing dial-in"):
+            sync_worker_secrets(self.root)
+        phone = {
+            "SIP_CONFIG_ID": "phone",
+            "SIP_SIGNING_SECRET": "b" * 64,
+            "SIP_USERNAME": "test",
+            "SIP_URI": "sips:test@sip.rtc.live.cloudflare.com",
+            "SIP_PASSWORD": "password",
+            "TWILIO_PHONE_NUMBER": "+12025550100",
+            "TWILIO_WEBHOOK_PASSWORD": "a" * 64,
+        }
+        write_env(self.source, {**values, **phone})
+        sync_worker_secrets(self.root)
+        expected = {**{key: values[key] for key in WORKER_KEYS}, **phone}
+        self.assertEqual(worker_secrets(self.root), expected)
+        self.assertEqual(read_env(self.export), expected)
+
     def test_python_node_and_wrangler_agree_on_literal_credentials(self):
         values = {
             "SPACES": "  two  spaces  ",

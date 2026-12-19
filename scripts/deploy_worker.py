@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deploy the Worker with only its four production secrets. Supports --dry-run."""
+"""Deploy the Worker with its configured secrets. Supports --dry-run."""
 import argparse
 import json
 import os

@@ -1,11 +1,16 @@
 """Canonical private credentials and the generated Wrangler development export."""
 import os
+import re
 import secrets
 import tempfile
 
 from config import ENV_ASSIGNMENT, env_value, read_env
 
 WORKER_KEYS = ("REALTIME_APP_ID", "REALTIME_APP_TOKEN", "DEVICE_TOKEN", "VIEWER_PASSWORD")
+PHONE_KEYS = (
+    "SIP_CONFIG_ID", "SIP_SIGNING_SECRET", "SIP_USERNAME", "SIP_PASSWORD",
+    "SIP_URI", "TWILIO_PHONE_NUMBER", "TWILIO_WEBHOOK_PASSWORD",
+)
 GENERATED_KEYS = ("DEVICE_TOKEN", "VIEWER_PASSWORD")
 EXPORT_HEADER = "# Generated from ../.credential.env. Edit that file; this export is overwritten.\n"
 
@@ -35,7 +40,21 @@ def validate_worker(values):
         raise SystemExit("DEVICE_TOKEN in .credential.env must be 32–128 characters")
     if len(values["VIEWER_PASSWORD"].encode("utf-16-le")) // 2 > 256:
         raise SystemExit("VIEWER_PASSWORD in .credential.env must be at most 256 characters")
-    return {key: values[key] for key in WORKER_KEYS}
+    keys = WORKER_KEYS
+    if values.get("SIP_CONFIG_ID"):
+        missing = [key for key in PHONE_KEYS if not values.get(key)]
+        if missing:
+            raise SystemExit(f"Missing dial-in settings: {', '.join(missing)}")
+        if not re.fullmatch(r"[0-9a-f]{64}", values["SIP_SIGNING_SECRET"]):
+            raise SystemExit("SIP_SIGNING_SECRET must be 64 lowercase hex characters")
+        if not re.fullmatch(r"\+[1-9]\d{6,14}", values["TWILIO_PHONE_NUMBER"]):
+            raise SystemExit("TWILIO_PHONE_NUMBER must be a number in E.164 format")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", values["TWILIO_WEBHOOK_PASSWORD"]):
+            raise SystemExit("Use a random URL-safe TWILIO_WEBHOOK_PASSWORD (32–128 characters)")
+        if values["SIP_URI"] != f'sips:{values["SIP_USERNAME"]}@sip.rtc.live.cloudflare.com':
+            raise SystemExit("Use the generated Cloudflare SIP_URI and its matching SIP_USERNAME")
+        keys += PHONE_KEYS
+    return {key: values[key] for key in keys}
 
 
 def worker_secrets(root):
@@ -46,7 +65,7 @@ def worker_secrets(root):
 
 
 def export_contents(values):
-    return EXPORT_HEADER + "".join(f"{key}={env_value(key, values[key])}\n" for key in WORKER_KEYS)
+    return EXPORT_HEADER + "".join(f"{key}={env_value(key, value)}\n" for key, value in values.items())
 
 
 def sync_worker_secrets(root, *, optional=False):

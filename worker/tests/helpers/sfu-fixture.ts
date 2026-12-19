@@ -1,3 +1,4 @@
+import { bindings } from './bindings.ts';
 import { z } from 'zod';
 import {
   answerSchema,
@@ -14,13 +15,7 @@ export const offer = {
 export const answer = { ...offer, type: 'answer' as const };
 export const track = { title: 'Test track', artist: 'Test artist', durationMs: 6000 };
 export const nowPlaying = { revision: 0, trackIndex: 0, trackCount: 3, track };
-export const bindings = {
-  REALTIME_APP_ID: 'test-app',
-  REALTIME_APP_TOKEN: 'test-sfu-token',
-  DEVICE_TOKEN: 'test-device-token',
-  VIEWER_PASSWORD: 'test-viewer-password',
-  ROBOT_NAME: 'test-board',
-};
+export { bindings };
 export const device = { Authorization: `Bearer ${bindings.DEVICE_TOKEN}` };
 export const startedSchema = z.object({ generation: z.uuid(), sessionDescription: answerSchema });
 const inputSchema = z

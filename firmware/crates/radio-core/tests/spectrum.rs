@@ -85,15 +85,15 @@ fn old_analysis_cannot_cross_pause_restart_or_track_loop() {
         queued_us: 0,
     };
     assert!(tag.is_fresh(player.epoch(), 5000));
-    player.apply(Action::Pause);
+    player.apply(Action::Pause, 5000);
     assert!(!tag.is_fresh(player.epoch(), 5000));
     let paused_epoch = player.epoch();
-    player.apply(Action::Pause);
+    player.apply(Action::Pause, 6000);
     assert_eq!(paused_epoch, player.epoch());
-    player.apply(Action::Play);
+    player.apply(Action::Play, 7000);
     let playing_epoch = player.epoch();
     assert_ne!(playing_epoch, paused_epoch);
-    player.apply(Action::Restart);
+    player.apply(Action::Restart, 8000);
     assert_ne!(playing_epoch, player.epoch());
     let epoch = player.epoch();
     for i in 1..=4 {

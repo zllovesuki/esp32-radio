@@ -29,7 +29,7 @@ public FFI library that accepts arbitrary hostile pointers.
 | Analysis history                        | C allocates initialized PSRAM; Rust exclusively borrows it for the window/ring                       | No C aliases; C frees after the Rust borrow ends                                                  |
 | Task creation configuration             | Rust saves the creator's settings for new threads while configuring a task                           | A non-Send guard restores those settings on the creating task after the spawn attempt              |
 | Metrics context and temperature sensor  | C owns a task-affine handle; Rust closes it on the same core-1 sampler task                          | Synchronous output copies into initialized Rust arrays; no callbacks or retained Rust pointers    |
-| Recovery count in RTC memory            | C retains across software resets                                                                     | A C critical section protects updates; a Rust atomic selects the one task that initiates recovery  |
+| Recovery count in RTC memory            | C retains a count and its complement in RTC no-init memory                                                                     | A C critical section protects updates; a Rust atomic selects the one task that initiates recovery  |
 
 The HTTPS response is capped at 24,576 bytes, HTTP request bodies at 20,000 bytes,
 SDP at 16,000 bytes, outbound data at 2,048 bytes, and individual Opus packets
@@ -96,6 +96,9 @@ A terminal recovery is a board restart after a task encounters a fatal runtime
 error. A Rust atomic allows only the first failing task to initiate recovery;
 other failing tasks wait for the restart. The initiator updates the persistent
 recovery count and waits for a bounded backoff before restarting the board.
+Before starting drivers, C accepts the retained count only after a software
+reset, within the range 0–3 and with a matching bitwise complement. The
+signaling task clears it when the Worker confirms readiness.
 
 Dropping a str0m peer releases its Rust allocations and socket. For normal
 protocol closure, call `close`, then continue processing str0m input and output

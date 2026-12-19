@@ -23,7 +23,12 @@
 
 static EventGroupHandle_t wifi_events;
 static led_strip_handle_t led;
-static RTC_DATA_ATTR uint32_t recovery_attempt;
+// ESP-IDF initializes RTC_DATA_ATTR on esp_restart(). Keep only a validated
+// count across software resets, with no retained pointers or driver state.
+static RTC_NOINIT_ATTR struct {
+    uint32_t attempt;
+    uint32_t inverse;
+} recovery;
 static portMUX_TYPE recovery_lock = portMUX_INITIALIZER_UNLOCKED;
 
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
@@ -38,6 +43,9 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 
 int32_t radio_board_init(void)
 {
+    if (esp_reset_reason() != ESP_RST_SW || recovery.attempt > 3 ||
+        recovery.inverse != ~recovery.attempt)
+        radio_recovery_attempt(1);
     esp_log_level_set("wifi", ESP_LOG_WARN);
     led_strip_config_t strip = {.strip_gpio_num = 38, .max_leds = 1};
     led_strip_rmt_config_t rmt = {.resolution_hz = 10000000};
@@ -145,11 +153,12 @@ void radio_log(const char *message)
 uint32_t radio_recovery_attempt(int32_t reset)
 {
     portENTER_CRITICAL(&recovery_lock);
-    uint32_t previous = recovery_attempt;
+    uint32_t previous = recovery.attempt;
     if (reset)
-        recovery_attempt = 0;
-    else if (recovery_attempt < 3)
-        recovery_attempt++;
+        recovery.attempt = 0;
+    else if (recovery.attempt < 3)
+        recovery.attempt++;
+    recovery.inverse = ~recovery.attempt;
     portEXIT_CRITICAL(&recovery_lock);
     return previous;
 }

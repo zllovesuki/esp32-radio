@@ -141,7 +141,7 @@ pub(crate) fn run(
                             }
                         }
                         if let Some(action) = command.action {
-                            player.apply(action);
+                            player.apply(action, platform::now_us());
                         }
                         let ack = Ack {
                             event: "ack",
@@ -170,17 +170,7 @@ pub(crate) fn run(
                         &mut counters,
                     )?;
                 }
-                let length = catalog.read_frame(
-                    &mut storage,
-                    due.track_index as usize,
-                    due.index,
-                    &mut opus_buffer,
-                )?;
-                let opus = if due.paused {
-                    protocol::SILENCE
-                } else {
-                    &opus_buffer[..length]
-                };
+                let opus = due.opus(&catalog, &mut storage, &mut opus_buffer)?;
                 peer.audio(due.pts_ms, opus)?;
                 if !due.paused {
                     analysis.submit(due, opus, now)?;

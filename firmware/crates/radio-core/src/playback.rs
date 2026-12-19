@@ -1,5 +1,8 @@
 //! Absolute playback deadlines. Late packets are skipped, never sent in a burst.
-use crate::{music::FRAME_MS, protocol::Action};
+use crate::{
+    music::{self, Catalog, FRAME_MS, ReadAt},
+    protocol::{Action, SILENCE},
+};
 use std::num::NonZeroU32;
 
 const FRAME_US: u64 = FRAME_MS as u64 * 1000;
@@ -29,6 +32,21 @@ pub struct Due {
     pub spectrum: bool,
 }
 
+impl Due {
+    pub fn opus<'a>(
+        &self,
+        catalog: &Catalog,
+        storage: &mut impl ReadAt,
+        buffer: &'a mut [u8],
+    ) -> Result<&'a [u8], music::Error> {
+        if self.paused {
+            return Ok(SILENCE);
+        }
+        let length = catalog.read_frame(storage, self.track_index as usize, self.index, buffer)?;
+        Ok(&buffer[..length])
+    }
+}
+
 impl Playback {
     pub fn new(frames: NonZeroU32, now_us: u64) -> Self {
         Self::playlist(vec![frames], now_us).expect("one nonempty song")
@@ -52,23 +70,32 @@ impl Playback {
         })
     }
 
-    /// Returns at most one packet per call; `now_us` comes from a monotonic clock.
-    pub fn due(&mut self, now_us: u64) -> Option<Due> {
+    // Skip expired slots under the current playback state. Leave the latest
+    // slot available for a command to change before due() consumes it.
+    fn prepare_slot(&mut self, now_us: u64) -> bool {
         if now_us < self.next_us {
-            return None;
+            return false;
         }
         let late = (now_us - self.next_us) / FRAME_US;
+        self.next_us += late * FRAME_US;
         self.elapsed = self.elapsed.wrapping_add(late);
         self.skipped = self.skipped.saturating_add(late);
         if !self.paused {
             if self.transition_pending {
                 self.next_track();
             }
-            self.advance(late);
+            if late > 0 {
+                self.advance(late);
+            }
         }
-        self.next_us = self
-            .next_us
-            .saturating_add((late + 1).saturating_mul(FRAME_US));
+        true
+    }
+
+    /// Returns at most one packet per call; `now_us` comes from a monotonic clock.
+    pub fn due(&mut self, now_us: u64) -> Option<Due> {
+        if !self.prepare_slot(now_us) {
+            return None;
+        }
         let due = Due {
             epoch: self.epoch,
             track_index: self.track as u32,
@@ -78,6 +105,7 @@ impl Playback {
             paused: self.paused,
             spectrum: self.elapsed.is_multiple_of(2),
         };
+        self.next_us = self.next_us.saturating_add(FRAME_US);
         self.elapsed = self.elapsed.wrapping_add(1);
         if !self.paused {
             // Keep the emitted song current while its final packet is playing.
@@ -113,7 +141,9 @@ impl Playback {
         self.revision = self.revision.wrapping_add(1);
     }
 
-    pub fn apply(&mut self, action: Action) {
+    /// Applies a command at the supplied monotonic time, on the same clock as [`Self::due`].
+    pub fn apply(&mut self, action: Action, now_us: u64) {
+        self.prepare_slot(now_us);
         match action {
             Action::Play | Action::Pause => {
                 let paused = action == Action::Pause;

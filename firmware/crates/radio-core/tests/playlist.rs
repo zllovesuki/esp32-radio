@@ -2,7 +2,7 @@ use radio_core::{
     music::{Catalog, Error, ReadAt},
     now_playing::{Message, NowPlaying, Snapshot},
     playback::Playback,
-    protocol::Action,
+    protocol::{Action, SILENCE},
 };
 use std::num::NonZeroU32;
 
@@ -124,7 +124,7 @@ fn automatic_transitions_and_next_preserve_the_transport_clock() {
         (next.track_index, next.index, next.pts_ms, next.revision),
         (1, 0, 40, 1)
     );
-    p.apply(Action::Next);
+    p.apply(Action::Next, 50_000);
     let skipped = p.due(60000).unwrap();
     assert_eq!(
         (
@@ -135,15 +135,67 @@ fn automatic_transitions_and_next_preserve_the_transport_clock() {
         ),
         (0, 0, 60, 2)
     );
-    p.apply(Action::Pause);
-    p.apply(Action::Next);
+    p.apply(Action::Pause, 65_000);
+    p.apply(Action::Next, 70_000);
     let paused = p.due(80000).unwrap();
     assert_eq!(
         (paused.track_index, paused.index, paused.paused),
         (1, 0, true)
     );
-    p.apply(Action::Play);
+    p.apply(Action::Play, 90_000);
     assert_eq!(p.due(100000).unwrap().pts_ms, 100);
+}
+
+#[test]
+fn next_during_a_paused_stall_updates_metadata_without_reading_music() {
+    struct Storage {
+        reads: usize,
+    }
+    impl ReadAt for Storage {
+        fn size(&self) -> usize {
+            FIXTURE.len()
+        }
+        fn read_exact(&mut self, offset: usize, out: &mut [u8]) -> Result<(), Error> {
+            self.reads += 1;
+            let mut bytes = FIXTURE;
+            bytes.read_exact(offset, out)
+        }
+    }
+    let mut storage = Storage { reads: 0 };
+    let catalog = Catalog::parse(&mut storage).unwrap();
+    let reads = storage.reads;
+    let mut snapshot = Snapshot::new(&catalog);
+    let mut buffer = [0; 1275];
+    let mut p = player();
+    p.due(0);
+    p.apply(Action::Pause, 10_000);
+    p.apply(Action::Next, 140_000);
+    let held = p.due(140_000).unwrap();
+    assert_eq!((held.track_index, held.index, held.paused), (1, 0, true));
+    assert_eq!(
+        held.opus(&catalog, &mut storage, &mut buffer).unwrap(),
+        SILENCE
+    );
+    assert_eq!(storage.reads, reads);
+    assert!(snapshot.record(&catalog, held).unwrap());
+    assert_eq!(
+        (
+            snapshot.now_playing.revision,
+            snapshot.position_ms,
+            snapshot.duration_ms
+        ),
+        (1, 0, 60)
+    );
+    p.apply(Action::Play, 220_000);
+    let resumed = p.due(220_000).unwrap();
+    assert_eq!(
+        (resumed.track_index, resumed.index, resumed.pts_ms),
+        (1, 0, 220)
+    );
+    assert!(!snapshot.record(&catalog, resumed).unwrap());
+    resumed.opus(&catalog, &mut storage, &mut buffer).unwrap();
+    assert!(storage.reads > reads);
+    assert_eq!(p.skipped_frames(), 9);
 }
 
 #[test]
@@ -176,7 +228,7 @@ fn final_frame_player() -> Playback {
 fn commands_between_the_final_packet_and_next_deadline_target_the_announced_song() {
     for (action, track, revision) in [(Action::Next, 1, 1), (Action::Restart, 0, 1)] {
         let mut p = final_frame_player();
-        p.apply(action);
+        p.apply(action, 39_999);
         assert!(p.due(39_999).is_none());
         let due = p.due(40_000).unwrap();
         assert_eq!(
@@ -185,13 +237,13 @@ fn commands_between_the_final_packet_and_next_deadline_target_the_announced_song
         );
     }
     let mut p = final_frame_player();
-    p.apply(Action::Pause);
+    p.apply(Action::Pause, 39_999);
     let held = p.due(40_000).unwrap();
     assert_eq!(
         (held.track_index, held.index, held.revision, held.paused),
         (0, 1, 0, true)
     );
-    p.apply(Action::Play);
+    p.apply(Action::Play, 50_000);
     let next = p.due(60_000).unwrap();
     assert_eq!(
         (next.track_index, next.index, next.revision, next.pts_ms),
@@ -199,13 +251,24 @@ fn commands_between_the_final_packet_and_next_deadline_target_the_announced_song
     );
 
     let mut p = final_frame_player();
-    p.apply(Action::Pause);
-    p.apply(Action::Next);
+    p.apply(Action::Pause, 30_000);
+    p.apply(Action::Next, 39_999);
     let next = p.due(40_000).unwrap();
     assert_eq!(
         (next.track_index, next.index, next.revision, next.paused),
         (1, 0, 1, true)
     );
+}
+
+#[test]
+fn next_at_or_after_the_new_deadline_advances_from_the_new_song() {
+    for now in [40_000, 80_000] {
+        let mut p = final_frame_player();
+        p.apply(Action::Next, now);
+        let next = p.due(now).unwrap();
+        assert_eq!((next.track_index, next.index, next.revision), (2, 0, 2));
+        assert!(p.due(now).is_none());
+    }
 }
 
 #[test]

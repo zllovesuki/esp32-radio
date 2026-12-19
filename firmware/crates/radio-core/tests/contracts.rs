@@ -174,12 +174,12 @@ fn stall_skips_audio_without_bursting_and_wraps_track() {
 fn pause_holds_position_while_transport_clock_advances() {
     let mut player = player();
     player.due(1_000_000);
-    player.apply(Action::Pause);
+    player.apply(Action::Pause, 1_010_000);
     let a = player.due(1_020_000).unwrap();
     let b = player.due(1_080_000).unwrap();
     assert_eq!((a.index, b.index, b.pts_ms), (1, 1, 80));
     assert!(a.paused && b.paused);
-    player.apply(Action::Play);
+    player.apply(Action::Play, 1_090_000);
     let c = player.due(1_100_000).unwrap();
     assert_eq!((c.index, c.pts_ms, c.paused), (1, 100, false));
 }
@@ -189,10 +189,44 @@ fn restart_resets_song_but_never_resets_transport_clock() {
     let mut player = player();
     player.due(1_000_000);
     player.due(1_020_000);
-    player.apply(Action::Pause);
-    player.apply(Action::Restart);
+    player.apply(Action::Pause, 1_021_000);
+    player.apply(Action::Restart, 1_030_000);
     let due = player.due(1_040_000).unwrap();
     assert_eq!((due.index, due.pts_ms, due.paused), (0, 40, false));
+}
+
+#[test]
+fn a_late_restart_starts_at_frame_zero_on_the_original_deadline_grid() {
+    let mut player = Playback::new(NonZeroU32::new(100).unwrap(), 0);
+    player.due(0);
+    player.apply(Action::Restart, 140_000);
+    let due = player.due(141_000).unwrap();
+    assert_eq!((due.index, due.revision, due.epoch), (0, 1, 1));
+    assert_eq!(due.pts_ms, 140);
+    assert_eq!(player.skipped_frames(), 6);
+    assert!(!due.spectrum);
+    assert!(player.due(159_999).is_none());
+    let next = player.due(160_000).unwrap();
+    assert_eq!((next.index, next.pts_ms), (1, 160));
+    assert!(next.spectrum);
+}
+
+#[test]
+fn a_late_pause_advances_played_time_and_a_late_resume_keeps_the_frozen_frame() {
+    let mut player = player();
+    player.due(1_000_000);
+    player.apply(Action::Pause, 1_060_000);
+    let held = player.due(1_060_000).unwrap();
+    assert_eq!((held.index, held.pts_ms, held.paused), (3, 60, true));
+    player.apply(Action::Play, 1_200_000);
+    let resumed = player.due(1_200_000).unwrap();
+    assert_eq!(
+        (resumed.index, resumed.pts_ms, resumed.paused),
+        (3, 200, false)
+    );
+    assert_eq!((resumed.epoch, resumed.revision), (2, 0));
+    assert_eq!(player.skipped_frames(), 8);
+    assert!(player.due(1_200_001).is_none());
 }
 
 #[test]

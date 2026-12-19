@@ -1,161 +1,189 @@
 # Integration notes
 
-Known issues and workarounds that matter when changing or upgrading the project.
-
-## RustCrypto certificate generation
-
-The upstream `str0m-rust-crypto` certificate generator pulls in AWS-LC, whose
-native headers reject Xtensa. The firmware uses a small
-[provider patch](firmware/vendor/str0m-rust-crypto/PATCH.md), disables that generator,
-and supplies a fresh mbedTLS-generated certificate from the S3. Explicitly
-select the configured crypto provider for DTLS; allowing default selection can
-activate an unintended backend through Cargo feature unification.
-
-Install only P-256 key exchange in the S3 provider before dimpl validates the
-configured groups. Allowing its software P-384 exchange test can starve the idle
-watchdog. Keep P-384 signature verification on mbedTLS; the corresponding
-RustCrypto startup check also adds substantial startup time. Provider,
-signature and fingerprint checks remain enabled.
-
-## Crypto adapter boundaries
-
-The SHA value-snapshot adapter is specific to the pinned S3 port, whose contexts
-contain no pointers and release the peripheral lock between calls. Review both
-properties before changing the SDK or target; checking struct size is insufficient.
-In-place AES-GCM arguments must derive from the same exclusive Rust pointer.
-Independent shared/mutable slice reborrows can violate Rust aliasing rules.
-
-The native provider uses mbedTLS for both EC curves. In the pinned build,
-hardware-assisted P-256 takes longer than software; using one EC backend is a
-simplicity tradeoff. Recheck matching build options and full connection startup
-before changing that policy. EC timings do not represent per-audio-packet costs.
-
-Use `scripts/build_firmware.py --crypto-self-test` for adapter changes, then run
-the image on the device and verify live audio/data. The extended tests include
-altered signatures, malformed certificates and output bounds. Normal builds
-omit their public signature fixtures.
-
-## str0m task stack
-
-Keep `Rtc` behind a `Box` in the transport. The radio task uses a 64 KiB
-internal stack for nested peer construction, DTLS validation and packet
-handling. Check its low-water mark in live telemetry after transport upgrades.
-
-The radio task runs on core 0. Full-catalog validation must yield between
-cache fills so that core's idle task can service its watchdog.
-
-Keep the configured 1 KiB malloc threshold so larger allocations prefer PSRAM.
-The SDK's 16 KiB setting filled internal RAM with transport allocations. Task
-stacks, Wi-Fi and the FFT scratch buffer retain their internal memory.
+Use this guide when troubleshooting a radio or upgrading a dependency.
+[Setup](docs/getting-started.md) covers normal operation. The
+[architecture guide](docs/architecture.md) explains how the components interact.
 
 ## ICE candidate parsing
 
-The SFU can send `ufrag` before `generation` on an ICE candidate. str0m 0.25.0's
-SDP parser expects these extensions in a fixed order and can silently discard
-the candidate. The board then receives HTTP 200 at startup and times out waiting
-for WebRTC. The [vendor patch](firmware/vendor/str0m/ice-candidate-order.patch)
-uses the standalone ICE candidate parser, which accepts either order.
+**Symptom.** The Worker accepts the startup offer with HTTP 200, then the
+board times out waiting for WebRTC.
+
+**Cause.** The SFU can send `ufrag` before `generation`. The SDP parser in
+str0m 0.25.0 silently discards candidates with this extension order.
+
+**Workaround.** The [ICE patch](firmware/vendor/str0m/ice-candidate-order.patch)
+uses the standalone candidate parser for SDP attributes.
+
+**Upstream.** [str0m #1218](https://github.com/algesten/str0m/pull/1218) merged
+after 0.26.0. Remove this patch once a published version accepts both orders in
+a complete answer and the board connects to the SFU.
 
 ## Negotiated data channels
 
-Create application channels using the IDs returned by the SFU. The two endpoints
-have separate SCTP associations and can receive different IDs. Stream 0 carries
-SFU server events and establishes SCTP before application registration. Reliable
-commands use ordered `robot`; `spectrum` is unordered with zero retransmits.
+**Symptom.** WebRTC connects but the application channels fail to open, or
+receiving fragmented data consumes too much memory.
 
-The SFU can return only a channel's ID and name, without echoing `ordered` or
-`maxRetransmits`. Normalize omitted settings from the shared channel profiles;
-reject explicit settings that conflict with the requested reliability.
+**Channel IDs.** The board reserves stream 0 for SFU events. Each endpoint
+has its own SCTP association. Use the IDs assigned to that endpoint. An SFU
+response may contain only a channel name and ID. Apply the requested profile
+for omitted settings and reject explicit conflicts. The `robot` channel is
+ordered and reliable. The `spectrum` channel is unordered with zero retries.
 
-The command queue's 512-byte limit applies after SCTP reassembly. The local
-str0m/sctp-proto patches enforce earlier receive budgets and align advertised
-credit with retained DATA. Keep fragment, stream-state and byte bounds together;
-an SDP message-size attribute alone cannot bound receive memory. Tests cover
-fragmentation, TSN gaps, stream reset deferral and high negotiated IDs.
+**Receive limits.** The 512-byte command limit takes effect after reassembly.
+Limit retained payloads, fragments and live stream states during reassembly.
+Keep the advertised credit consistent with those limits, including cached
+SNAP initialization. Preserve support for high numerical stream IDs.
+
+**Upstream.** Recheck the [SCTP budgets](firmware/vendor/sctp-proto/PATCH.md)
+and [str0m configuration](firmware/vendor/str0m/PATCH.md) together on upgrade.
+Run `make check-transport-patches` and verify live audio and control.
 
 ## N32R16V memory configuration
 
-This board uses 32 MiB octal flash and 16 MiB octal PSRAM at 1.8 V. Retain its
-OPI/DTR bootloader settings and partition layout. A generic S3 configuration
-may not boot this module. C6 and C61 are different chips; a C61 transport archive
-does not establish C6 support.
+**Symptom.** A build for a generic ESP32-S3 fails to boot or cannot use the
+installed memory.
+
+**Board settings.** The N32R16V uses 32 MiB octal flash and 16 MiB octal
+PSRAM at 1.8 V. Preserve the OPI/DTR settings in
+[sdkconfig.defaults](firmware/sdkconfig.defaults) and the
+[partition layout](firmware/partitions.csv). C6 and C61 are separate targets.
+
+## str0m task stack
+
+**Symptoms.** Peer construction exhausts internal RAM, or the idle watchdog
+fires during startup.
+
+**Memory.** Keep `Rtc` boxed and the radio task's 64 KiB internal stack.
+The SDK's 16 KiB malloc threshold exhausted internal memory. The configured
+1 KiB threshold favors PSRAM for large allocations, reserving internal RAM
+for task stacks, Wi-Fi and the FFT scratch buffer.
+
+**Watchdog.** Catalog validation runs on core 0. Yield between flash cache
+fills even with a single validation pass. After transport upgrades check
+the radio stack low-water mark and largest free internal memory block.
+
+## Recovery after software restart
+
+**Symptom.** Every failed boot waits only five seconds plus jitter.
+
+**Cause.** ESP-IDF [reinitializes RTC data on software restart](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_system/test_apps/esp_system_unity_tests/main/test_reset_reason.c#L163-L175).
+
+**Handling.** The board validates the count and its complement in RTC
+no-init memory on software restart. Cold boots and a successful Ready
+response clear the count. See the [native contract](firmware/docs/ffi.md#failure-and-teardown).
+
+## RustCrypto certificate generation
+
+**Symptoms.** AWS-LC headers reject Xtensa, or DTLS setup triggers the
+watchdog while validating provider capabilities.
+
+**Workaround.** Disable the upstream certificate generator and supply a fresh
+mbedTLS certificate on each boot. Choose the provider explicitly to avoid
+an unintended backend through Cargo feature unification. Configure P-256
+key exchange before dimpl validates groups. Keep P-384 signature verification
+on mbedTLS. Preserve provider, signature and fingerprint checks.
+
+**Upstream.** [dimpl #225](https://github.com/algesten/dimpl/pull/225) and
+[str0m #1222](https://github.com/algesten/str0m/pull/1222) address certificate
+generation. Review the [provider](firmware/vendor/str0m-rust-crypto/PATCH.md)
+and [curve features](firmware/vendor/dimpl/PATCH.md) separately before
+retiring either patch.
+
+## Crypto adapter boundaries
+
+**Upgrade risk.** A new SDK may change the ownership of hardware or the
+contents of a SHA context without changing its size.
+
+**Checks.** The pinned S3 SHA contexts contain only values. The port
+releases its hardware lock between updates. Recheck both properties for
+each SDK or target change. Derive both in-place AES-GCM arguments from one
+exclusive Rust pointer to keep its aliasing guarantees.
+
+The native provider uses mbedTLS for both curves. Earlier measurements found
+hardware-assisted P-256 slower than software. Compare full connection startup
+with matching compiler settings before changing the backend. Run the
+[extended self-test](firmware/README.md#when-changing-native-code) on the
+board, then verify live audio and data.
 
 ## Rust and ESP-IDF linking
 
-The build supplies `espidf_time64` for ESP-IDF 5's time ABI. The C adapter
-component is linked with `WHOLE_ARCHIVE` so references introduced by the Rust
-archive resolve correctly. The pinned Xtensa compiler does not support the
-`compiler-builtins-weak-intrinsics` feature; leave it disabled.
+**Symptoms.** Linker errors, stale bindings or inconsistent time values
+after changing the SDK or configuration.
 
-The HAL uses the existing CMake SDK through `CARGO_CMAKE_BUILD_*` metadata.
-The pinned bindings generator does not track those inputs for Cargo, so the
-build fingerprints its SDK configuration and header context in Rust flags.
-Configuration changes then regenerate the bindings instead of reusing stale ones.
-Keep the HAL's `binstart` and `libstart` features disabled because `entry.c` owns
-`app_main`. Binding generation uses libclang from the pinned `esp-radio`
-toolchain; `make setup-firmware` supplies it. Host checks compile the application
-with a stub that returns an error if task configuration is called. They do not
-run the firmware or compile its HAL path; `make build-firmware` compiles that
-path against the SDK, and device checks validate its behavior.
+**Build requirements.** Set `espidf_time64` for ESP-IDF 5, link the C
+adapter with `WHOLE_ARCHIVE` and leave `compiler-builtins-weak-intrinsics`
+disabled. Keep HAL `binstart` and `libstart` disabled because `entry.c` owns
+`app_main`. Use the Xtensa toolchain's libclang.
+
+**Bindings.** Cargo can miss changes to `CARGO_CMAKE_BUILD_*` metadata.
+The CMake build fingerprints the SDK configuration and include context in
+Rust flags. Keep this until changes reliably regenerate bindings upstream.
+Run `make build-firmware` to compile the HAL path. Host tests use a stub.
 
 ## Worker session cleanup and leases
 
-Publisher replacement and expiry use the application's
-[disposable-session policy](worker/README.md#session-and-media-flow). An SFU close
-failure on an obsolete generation must not block a replacement boot.
+**Symptoms.** A viewer cannot claim control, a slot remains busy, or cleanup
+blocks a new board session.
 
-For cleanup within the current generation, treat responses 404/410 and an HTTP
-200 `close_track_error` as already closed. The latter can appear at the top level
-or on a track or DataChannel item. Keep other failures pending; an `internal_error`
-does not establish absence. See the
-[SFU error-code clarification](https://github.com/cloudflare/cloudflare-docs/pull/33455).
-Keep the earliest pending Durable Object alarm:
-ordinary status polling must not postpone controller-lease expiration. The
-isolated signaling tests cover both behaviors.
+**Handling.** [Discard an expired or replaced generation](worker/README.md#publisher-generations)
+without waiting for old SFU resources. Within the current generation, save
+successful IDs even when other allocation items fail. The optional
+`pendingChannels` and `pendingMids` receipts survive eviction until cleanup
+succeeds. Before rolling back to code without receipts, close listeners
+and replace the board session under the current Worker.
 
-SFU allocation responses can contain successful IDs beside failed items. Save
-those IDs before checking the complete response. Optional `pendingChannels` and
-`pendingMids` fields hold cleanup receipts, separate from usable media. They
-survive eviction within the current generation and remain until cleanup succeeds
-or that generation is discarded. Before rolling back to a Worker version without
-receipt handling, close listeners and replace the board session under the current
-version.
+Keep the earliest pending alarm. A lost permission response can leave the
+SFU grant active. Record the prospective controller before granting access,
+and confirm revocation before handing control to someone else.
+
+**Upstream.** During cleanup, HTTP 404/410 and HTTP 200 with
+`close_track_error` mean the resource is gone. Check the whole response
+and every track and channel. Retry other failures, including
+`internal_error`. See the [SFU clarification](https://github.com/cloudflare/cloudflare-docs/pull/33455).
+
+## Optional phone configuration
+
+**Symptom.** Clearing the local configuration can leave a deployed number visible.
+
+**Cause.** Wrangler [keeps omitted secrets](https://developers.cloudflare.com/workers/configuration/secrets/#upload-secrets-alongside-code).
+
+**Handling.** The build sets `PHONE_ENABLED` explicitly. Follow the
+[disable procedure](worker/README.md#optional-phone-dial-in) and check this
+flag before rolling back to a version that relied on secret presence alone.
 
 ## SIP hangup
 
-The exhibit hides **End call** and **End all calls**. In a live test, Cloudflare
-reported `sip.call_ended` and audio stopped, but Twilio kept both call legs
-active until the caller hung up. A Cloudflare SIP beta issue is suspected.
-Before restoring the controls, verify that ending a call from the exhibit
-disconnects the handset and completes both Twilio call legs.
+**Symptom.** Ending a call in the exhibit stopped audio. Cloudflare reported
+`sip.call_ended`, but Twilio kept both call legs active until the caller hung up.
+
+**Workaround.** Hang up on the handset. The exhibit hides **End call** and
+**End all calls**. Each call still has a ten-minute limit.
+
+**Upstream.** A Cloudflare SIP beta issue is suspected. The provider responsible
+remains unconfirmed. Restore the controls only after a live test disconnects the
+handset and completes both Twilio legs without manual hangup.
 
 ## Music pack compatibility
 
-Preparation creates a v4 playlist catalog for the 16 MiB music partition.
-The firmware also reads v1/v2/v3 single-song packs. V4 contains bounded v3 song
-packs; firmware limited to single-song formats cannot read it. When upgrading
-an installation with a 4 MiB music partition, flash the partition table that
-allocates 16 MiB to music together with the firmware before
-using `make flash-music`. The helper checks the installed partition before writing.
+**Symptom.** A board rejects a catalog after an upgrade or rollback.
 
-The browser accepts 48-byte spectrum v2 packets, which include a playback
-revision, and archived 44-byte v1 packets. Deploy compatible Worker/browser code
-before firmware changes that alter the protocol, and refresh open pages.
+**Upgrade.** Current firmware reads v1–v3 standalone songs and v4 playlists.
+A board with the older 4 MiB music partition needs a full firmware and
+partition-table flash before `make flash-music`. The helper checks the
+installed table. The browser accepts 48-byte v2 spectrum packets with playback
+revisions and 44-byte v1 packets. Deploy a compatible Worker and browser first
+and refresh existing pages before changing the protocol.
 
-The archived C radio and FFT harness require v1 music packs and a partition
-table that allocates 4 MiB to music. Restore these together with the firmware
-when rolling back.
-The archive flash helper supplies the matching layout and v1 music independently
-of the main catalog.
+**Rollback.** The archived C radio and FFT harness need both the 4 MiB
+partition and v1 music. The archive flash helper supplies them together.
 
 ## Runtime metrics
 
-CPU metrics require ESP-IDF's timer-backed U64 runtime counters. Idle runtime is
-committed when a task switches out. Keep the sampler on core 1 so its wake-up
-refreshes that core's counters during paused playback.
+**Symptoms.** Core 1 appears busy throughout pause, or missing readings appear
+as zeros.
 
-Temperature conversion uses floating point. Keep it on the pinned sampler task
-to prevent ESP-IDF's lazy FPU handling from implicitly pinning the radio task.
-
-The browser's telemetry schema accepts an optional `hardware` object. Missing
-hardware measurements display as unavailable.
+**Handling.** Use ESP-IDF's timer-backed U64 counters. Idle time is recorded
+at task switches, so wake the sampler on core 1 even during pause. Keep
+floating-point temperature conversion on the pinned sampler to avoid implicit
+FPU task pinning. Preserve unavailable values through to the browser.

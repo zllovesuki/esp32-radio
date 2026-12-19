@@ -4,25 +4,42 @@ External checkouts are downloaded by setup into ignored `.tools/vendor/` and
 the configured SDK directory. Their original licenses continue to apply; they
 are not relicensed by the application.
 
-| Component                      | Pinned version / revision                         | License and upstream                                                                                                                                                                          |
-| ------------------------------ | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ESP-IDF                        | 5.5.6, `880a203ae603d08a94d06aa01e0d6761958e5e9e` | Primarily Apache-2.0; component notices in [Espressif's repository](https://github.com/espressif/esp-idf/tree/v5.5.6)                                                                         |
-| esp-idf-hal | 0.47.0 | MIT OR Apache-2.0; [HAL](https://github.com/esp-rs/esp-idf-hal) |
-| esp-idf-sys | 0.38.1 | MIT OR Apache-2.0; [SDK bindings](https://github.com/esp-rs/esp-idf-sys) |
-| embuild | 0.33.7 | MIT OR Apache-2.0; [ESP Rust build support](https://github.com/esp-rs/embuild) |
-| str0m | 0.25.0 | MIT option; [local source and patch](firmware/vendor/str0m/PATCH.md) |
-| sctp-proto | 0.10.8 | MIT OR Apache-2.0; [local source and patch](firmware/vendor/sctp-proto/PATCH.md) |
-| str0m-rust-crypto | 0.7.0 | MIT option; [local source and patch](firmware/vendor/str0m-rust-crypto/PATCH.md) |
-| dimpl | 0.9.0 | MIT OR Apache-2.0; [local manifest patch](firmware/vendor/dimpl/PATCH.md) |
-| ESP-DSP                        | `3c8ac0fdfec83740b783e200862c8d0c056de0ad`        | Apache-2.0; [Espressif DSP library](https://github.com/espressif/esp-dsp)                                                                                                                     |
-| esp_audio_codec                | 2.6.2, `da256e5f462a8e010667d35314a5ba5cdc4a8d9a` | Espressif Modified MIT; [audio codec component](https://github.com/espressif/esp-adf-libs/tree/master/esp_audio_codec)                                                                        |
-| led_strip                      | 3.1.1                                             | Apache-2.0, resolved by the ESP-IDF component manager                                                                                                                                         |
-| esp-rs Rust compiler           | 1.97.0.0                                          | Rust/LLVM licenses; [esp-rs/rust-build](https://github.com/esp-rs/rust-build/releases/tag/v1.97.0.0)                                                                                          |
-| espup                          | 0.19.0                                            | MIT OR Apache-2.0; [esp-rs/espup](https://github.com/esp-rs/espup)                                                                                                                            |
-| clang-format                   | 23.1.5                                            | Apache-2.0; [Python distribution of the LLVM formatter](https://github.com/ssciwr/clang-format-wheel)                                                                                         |
-| serde / serde_json             | Cargo.lock                                        | MIT OR Apache-2.0; [serde-rs](https://github.com/serde-rs)                                                                                                                                    |
-| crc32fast                      | 1.5.2                                             | MIT OR Apache-2.0; [srijs/rust-crc32fast](https://github.com/srijs/rust-crc32fast)                                                                                                            |
+## Native components and tools
 
+[scripts/project.py](scripts/project.py) pins downloads. Setup keeps them
+outside the application source tree.
+
+| Component | Revision | License |
+| --- | --- | --- |
+| [ESP-IDF 5.5.7](https://github.com/espressif/esp-idf/tree/v5.5.7) | `90072eb93770b5edeea9fe97456a240fc71645fd` | Primarily Apache-2.0, with component notices |
+| [ESP-DSP](https://github.com/espressif/esp-dsp) | `3c8ac0fdfec83740b783e200862c8d0c056de0ad` | Apache-2.0 |
+| [esp_audio_codec 2.6.2](https://github.com/espressif/esp-adf-libs/tree/da256e5f462a8e010667d35314a5ba5cdc4a8d9a/esp_audio_codec) | `da256e5f462a8e010667d35314a5ba5cdc4a8d9a` | Espressif Modified MIT |
+| [Xtensa Rust](https://github.com/esp-rs/rust-build/releases/tag/v1.100.0.0) | 1.100.0.0 | Rust and LLVM licenses |
+| [espup](https://github.com/esp-rs/espup) | 0.19.0 | MIT OR Apache-2.0 |
+| [clang-format](https://github.com/ssciwr/clang-format-wheel) | 23.1.5 | Apache-2.0 |
+
+The component manager resolves `led_strip` (Apache-2.0) in
+[dependencies.lock](firmware/dependencies.lock).
+
+## Rust packages
+
+[Cargo.lock](firmware/Cargo.lock) records the exact dependency graph.
+[esp-idf-hal and esp-idf-sys](https://github.com/esp-rs/esp-idf),
+[embuild](https://github.com/esp-rs/embuild), [Serde and serde_json](https://github.com/serde-rs)
+and [crc32fast](https://github.com/srijs/rust-crc32fast) offer MIT OR Apache-2.0.
+The vendored sources retain their license files. Each patch note names the
+upstream revision, the local changes and the conditions for removing them.
+
+| Vendored crate | Upstream release | License used |
+| --- | --- | --- |
+| [str0m](firmware/vendor/str0m/PATCH.md) | 0.25.0 | MIT option |
+| [sctp-proto](firmware/vendor/sctp-proto/PATCH.md) | 0.10.8 | MIT OR Apache-2.0 |
+| [str0m-rust-crypto](firmware/vendor/str0m-rust-crypto/PATCH.md) | 0.7.0 | MIT option |
+| [dimpl](firmware/vendor/dimpl/PATCH.md) | 0.9.0 | MIT OR Apache-2.0 |
+
+## Browser and Worker
+
+[package-lock.json](worker/package-lock.json) records the web dependencies.
 The web application uses React, Hono, Zod, Floating UI, Tailwind CSS, Vite,
 Prettier, and Cloudflare's Vite plugin (MIT), TypeScript (Apache-2.0), and
 Wrangler (MIT OR Apache-2.0). Their package metadata contains the original licenses.
@@ -32,17 +49,17 @@ The self-hosted IBM Plex fonts come from Fontsource's
 License 1.1). Vite bundles the font assets; copyright and license
 notices are distributed in [worker/public/fonts/LICENSE.txt](worker/public/fonts/LICENSE.txt).
 
-[scripts/project.py](scripts/project.py) pins external native sources and toolchains.
-`firmware/dependencies.lock`, `firmware/Cargo.lock`, and `worker/package-lock.json`
-record the managed component, Rust, and web dependency versions. The Cloudflare examples at
-`cloudflare/realtime-examples` informed the signaling/data-channel flows; the
+## References and archives
+
+The Cloudflare examples at
+`cloudflare/realtime-examples` informed the signaling and data-channel flows. The
 local reference checkout under `.tools/references/` is not required for building
 this application.
 
 Versioned experiments record their historical dependency set separately in
 `archive/dependencies.json`, `archive/requirements.txt`, and their firmware
 lockfiles. The Python host probes use aiortc (BSD-3-Clause), PyAV (BSD-3-Clause),
-NumPy (BSD-3-Clause), pyserial (BSD), and esptool (GPL-2.0-or-later); these tools
+NumPy (BSD-3-Clause), pyserial (BSD), and esptool (GPL-2.0-or-later). These tools
 are installed locally rather than copied into the source archive. The archived
 hardware experiments also use `esp_peer` 1.5.5 (Espressif Modified MIT, including
 a native transport binary) and `esp_libsrtp` 1.0.0 with its bundled license notices.

@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 500" width="1100" height="500" role="img" aria-labelledby="title description">
+  <title id="title">Pocket Radio signal path</title>
+  <desc id="description">One ESP32-S3 publishes Opus music, spectrum and telemetry to Cloudflare Realtime SFU. Each browser receives all three. The controller can send commands back. An optional Twilio phone line carries the music through SIP. A Worker and Durable Object coordinate sign-in and sessions.</desc>
+  <defs>
+    <pattern id="grid" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle cx="9" cy="9" r="1" fill="#426052" opacity=".18"/>
+    </pattern>
+    <pattern id="pins" width="12" height="12" patternUnits="userSpaceOnUse">
+      <rect y="2" width="12" height="7" rx="1" fill="#b5a064"/>
+    </pattern>
+    <marker id="blue" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+      <path d="M0 0 6 3 0 6Z" fill="#216998"/>
+    </marker>
+    <marker id="green" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+      <path d="M0 0 6 3 0 6Z" fill="#267561"/>
+    </marker>
+    <marker id="rust" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto-start-reverse">
+      <path d="M0 0 6 3 0 6Z" fill="#aa4e2a"/>
+    </marker>
+    <marker id="purple" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+      <path d="M0 0 6 3 0 6Z" fill="#794b9a"/>
+    </marker>
+    <style>
+      text { font: 18px 'IBM Plex Sans', 'Segoe UI', sans-serif; text-anchor: middle; fill: #22362c }
+      .title { font-size: 24px; font-weight: 600 }
+      .detail { fill: #506558 }
+      .port { font-weight: 600 }
+      .audio { fill: #216998 }
+      .fft { fill: #267561 }
+      .control { fill: #994621 }
+      .phone { fill: #764397 }
+    </style>
+  </defs>
+  <rect width="1100" height="500" rx="18" fill="#f6f6f0"/>
+  <rect width="1100" height="500" rx="18" fill="url(#grid)"/>
+  <g fill="none" stroke-width="3">
+    <path d="M249 162H419" stroke="#216998" marker-end="url(#blue)"/>
+    <path d="M673 162C750 162 746 241 838 241" stroke="#216998" marker-end="url(#blue)"/>
+    <path d="M249 231H419" stroke="#267561" marker-end="url(#green)"/>
+    <path d="M673 231C750 231 749 281 838 281" stroke="#267561" marker-end="url(#green)"/>
+    <path d="M252 300H419" stroke="#aa4e2a" marker-start="url(#rust)" marker-end="url(#rust)"/>
+    <path d="M677 300C752 300 747 321 838 321" stroke="#aa4e2a" marker-start="url(#rust)" marker-end="url(#rust)"/>
+    <path d="M673 162C750 162 746 88 838 88" stroke="#794b9a" marker-end="url(#purple)"/>
+    <path d="M140 352V415Q140 436 161 436H939Q960 436 960 415V352M548 352V401" stroke="#78877c" stroke-width="2" stroke-dasharray="6 6"/>
+  </g>
+
+  <rect x="32" y="47" width="216" height="305" rx="15" stroke="#b4bfb3" fill="#fffef9"/>
+  <text x="140" y="87" class="title">ESP32-S3</text>
+  <g transform="translate(140 191)">
+    <rect x="-58" y="-63" width="116" height="126" fill="url(#pins)"/>
+    <rect x="-49" y="-82" width="98" height="164" rx="7" fill="#284f43" stroke="#163a30" stroke-width="2"/>
+    <path d="M-32-61V-71H-20V-58H-8V-71H4V-58H16V-71H28V-57" stroke="#d7c783" fill="none" stroke-width="2.5"/>
+    <rect x="-32" y="-46" width="64" height="69" rx="4" fill="#c6cfc0"/>
+    <path d="M-22-11H-12L-5-26 2 2 10-16 15-11H22" stroke="#284f43" stroke-width="3" fill="none" stroke-linejoin="round"/>
+    <rect x="-26" y="34" width="12" height="12" rx="2" fill="#c9f893"/>
+    <path d="M-5 40H24" stroke="#1b3026" stroke-width="10" stroke-dasharray="11 7"/>
+    <path d="M-31 77H-10M10 77H31" stroke="#acb8ac" stroke-width="17"/>
+    <path d="M-26 80H-15M15 80H26" stroke="#1b3026" stroke-width="6" stroke-linecap="round"/>
+  </g>
+  <text x="140" y="308">Playlist in flash</text>
+  <text x="140" y="333" class="detail">Onboard FFT</text>
+
+  <text x="335" y="149" class="audio port">Opus audio</text>
+  <text x="335" y="218" class="fft port">32 bands</text>
+  <text x="335" y="284" class="control port">Telemetry</text>
+  <text x="335" y="327" class="control port">Commands</text>
+
+  <rect x="422" y="47" width="252" height="305" rx="15" fill="#ffefda" stroke="#d4a276"/>
+  <path d="M527 123a12 12 0 1 1 3-24 20 20 0 0 1 39-3 14 14 0 1 1 1 27Z" stroke="#d76312" fill="none" stroke-width="4" stroke-linejoin="round"/>
+  <text x="548" y="166" class="title">Cloudflare</text>
+  <text x="548" y="196" class="title">Realtime SFU</text>
+  <path d="M455 224H641" stroke="#d4a276"/>
+  <text x="548" y="257">One WebRTC</text>
+  <text x="548" y="282">connection per</text>
+  <text x="548" y="307">board or browser</text>
+
+  <text x="757" y="66" class="phone port">SIP · Twilio</text>
+  <rect x="841" y="32" width="227" height="113" rx="14" stroke="#bba4ce" fill="#f5eff8"/>
+  <g transform="translate(860 66) scale(1.45)" fill="none" stroke="#764397" stroke-width="1.7" stroke-linejoin="round">
+    <path d="M5 3h3l2 5-2 2a15 15 0 0 0 6 6l2-2 5 2v3a2 2 0 0 1-2 2A18 18 0 0 1 3 5a2 2 0 0 1 2-2Z"/>
+  </g>
+  <text x="974" y="80" class="title phone">Telephone</text>
+  <text x="975" y="108" class="phone">Optional dial-in</text>
+  <rect x="841" y="180" width="227" height="172" rx="14" fill="#fffef9" stroke="#b4bfb3"/>
+  <text x="955" y="216" class="title">Browsers</text>
+  <text x="955" y="248" class="audio">Listen together</text>
+  <text x="955" y="288" class="fft">Watch the FFT</text>
+  <text x="955" y="328" class="control">Take control</text>
+
+  <rect x="312" y="395" width="472" height="82" rx="13" fill="#20342b"/>
+  <text x="548" y="429" class="title" style="fill:#f6f6f0">Worker + Durable Object</text>
+  <text x="548" y="456" style="fill:#d0e7cb">Sign-in, signaling and control permissions</text>
+</svg>

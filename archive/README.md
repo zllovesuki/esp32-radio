@@ -12,8 +12,8 @@ excluded from the maintained build and CI.
 
 ## Setup
 
-For the hardware experiments, complete the [root setup](../README.md#set-up) and preserve an
-[original flash backup](../README.md#back-up-and-flash). Keep `SIGNALING_URL`
+For the hardware experiments, complete the [root setup](../docs/getting-started.md#set-up) and preserve an
+[original flash backup](../docs/getting-started.md#back-up-and-flash). Keep `SIGNALING_URL`
 exported to the same Worker origin throughout the experiment and restoration.
 The Python host tools use a separate environment:
 

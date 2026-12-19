@@ -1,202 +1,18 @@
-# Rust firmware
+# ESP32-S3 firmware
 
-The application uses Rust `std` on ESP-IDF. ESP-IDF supplies hardware drivers,
-Wi-Fi, HTTPS and FreeRTOS; str0m supplies WebRTC with a combined ESP-IDF and
-RustCrypto provider.
-Rust's thread builder creates the tasks. `esp-idf-hal` configures pthread
-priorities, core affinity and internal stacks for the radio, analysis and metrics
-tasks, with a Rust guard that restores the creator's settings after each spawn.
-The [native boundary contract](docs/ffi.md) defines their ownership rules.
+The radio runs Rust `std` on ESP-IDF. It reads a playlist from flash, publishes
+Opus and data over WebRTC, and controls the onboard LED. After setup it needs
+power and Wi-Fi. USB remains available for logs, ping and reboot.
 
-## Modules
-
-| Module                    | Responsibility                                                                   |
-| ------------------------- | -------------------------------------------------------------------------------- |
-| `radio-core::music`       | Validate catalogs and CRC; index and read packets from bounded storage           |
-| `radio-core::playback`    | Advance song position and transport time against a supplied clock                |
-| `radio-core::protocol`    | Parse commands and encode acknowledgments, telemetry and spectrum                |
-| `radio-core::spectrum`    | Maintain PCM history, window samples, map FFT bins and validate result freshness |
-| `radio-core::metrics`     | Calculate per-core busy time and format measured telemetry                        |
-| `radio-core::now_playing` | Track current-song metadata, position and duration from emitted packets           |
-| `radio-core::signaling`   | Validate Worker responses and identify fatal signaling failures                   |
-| `radio-webrtc`            | Own str0m, UDP, timers, audio, negotiated data channels and bounded queues         |
-| `esp32-radio::app`        | Create tasks and channels; coordinate one restart after fatal task errors          |
-| `esp32-radio::radio`      | Own the peer, LED, playback state and packet buffers                             |
-| `esp32-radio::signaling`  | Establish sessions and send HTTPS heartbeats                                     |
-| `esp32-radio::analysis`   | Decode packet copies and calculate spectra on core 1                            |
-| `esp32-radio::metrics`    | Sample CPU, chip temperature and memory on a low-priority core-1 task            |
-| `esp32-radio::console`    | Handle local USB ping/reboot commands                                            |
-| `esp32-radio::platform`   | Wrap ESP-IDF HAL and the private C ABI with safe Rust interfaces                  |
-| `esp32-radio::platform::crypto` | Adapt ESP-IDF AES/SHA/EC and RustCrypto ChaCha to str0m/dimpl              |
-| `platform/`               | Implement the C ABI for drivers, PSRAM, HTTPS, certificates, crypto and DSP      |
-
-All three crates are application components with `publish = false`. `radio-core`
-and `radio-webrtc` forbid unsafe code and run on desktop Rust without the ESP
-SDK. The device crate builds as a static library for `xtensa-esp32s3-espidf`,
-linked by CMake. CMake supplies its SDK configuration and include paths to
-`esp-idf-sys`, which generates the bindings used by the HAL. Host checks compile
-the device crate with a task-configuration stub that returns an error; they do
-not run its tasks or compile the ESP-IDF-specific HAL code. The firmware build
-compiles that code, and device checks validate its runtime behavior.
-
-## Runtime
-
-### Task ownership
-
-The radio task exclusively owns the peer, LED, playlist position and counters.
-It runs on core 0 at priority 5 with a 64 KiB internal stack. The signaling task
-owns its blocking HTTPS client and a 16 KiB stack; it can run on either core.
-They exchange typed requests and events through bounded channels. Each request
-includes a separate channel for its acknowledgment.
-
-### WebRTC transport
-
-The radio task passes accepted UDP datagrams and expired timers to str0m through
-`handle_input`. After every operation that can change protocol state, it calls
-`poll_output` until str0m returns the next timeout. It sends each `Transmit`
-output over UDP and processes connection or data-channel events before changing
-protocol state again.
-
-Incoming text commands enter a queue of at most 16 messages, each at most 512
-bytes. The radio consumes at most one command per iteration. Malformed commands
-are rejected; queue overflow is counted in telemetry. Outgoing application data
-is capped at 2 KiB per message with an 8 KiB buffered limit per channel.
-Data-channel backpressure drops the attempted message and increments telemetry.
-Other send failures return to the recovery path; audio-send failures end the
-publisher session.
-SCTP receive limits apply during reassembly: 8 KiB per message, 32 KiB of
-retained DATA payload, 64 retained fragments and eight concurrently tracked
-stream states. Stream IDs can still be large. These limits bound retained DATA
-storage, not every SCTP control allocation. Exceeding a hard limit closes the
-association; the resulting transport failure restarts the board and creates a
-new session.
-
-The str0m peer state is allocated on the heap so its construction and packet
-loop stay within the radio task's stack budget. Catalog validation yields to the
-scheduler between cache fills, which lets core 0's idle task service its
-watchdog.
-Allocations larger than 1 KiB prefer PSRAM; task stacks and the aligned FFT
-buffer explicitly use internal RAM. Keep this threshold when changing SDK
-configuration so transport buffers leave room for Wi-Fi and HTTPS.
-
-### Cryptography
-
-The board generates a fresh ECDSA P-256 key and self-signed certificate after
-Wi-Fi and time synchronization. mbedTLS supplies certificate creation, AES-CTR,
-AES-GCM, SHA/HMAC, P-256 key exchange and P-256/P-384 signing/verification.
-RustCrypto supplies ChaCha20-Poly1305 and fallback primitives. str0m and dimpl
-remain responsible for protocol processing, nonce construction, replay
-protection and fingerprint checks.
-
-The str0m crypto provider preserves upstream cipher-suite metadata and ordering,
-with P-256 key exchange selected for this board. Native crypto calls use
-ESP-IDF's shared peripheral locks and retain no Rust pointers. Adapter instances
-store AES keys, signing-key copies, ECDH scalars and derived secrets in zeroizing
-buffers. The DTLS certificate/key pair follows the owned buffer lifetimes defined
-by str0m and dimpl. For incremental SHA, Rust stores a snapshot of the native
-context's value fields instead of retaining a native handle.
-See the [boundary contract](docs/ffi.md) for their SDK-specific requirements.
-
-Startup checks cover GCM authentication failure, key derivation, multipart HMAC,
-and SHA snapshots. dimpl also runs its configured provider validation. The small
-[provider patch](vendor/str0m-rust-crypto/PATCH.md) supports application-supplied
-certificates and crypto selection without enabling the AWS-LC generator.
-
-### Data channels
-
-Cloudflare assigns `robot` and `spectrum` IDs during signaling. Rust validates
-their names and distinct IDs, then opens externally negotiated channels with
-those IDs. `robot` is ordered and reliable; `spectrum` is unordered with zero
-retransmits. Stream 0 establishes SCTP for SFU server events. Each listener has
-its own connection and channel allocation. The transport uses IPv4 UDP to the
-SFU; networks must allow outbound UDP. TURN relaying and TCP fallback are not
-implemented.
-
-### Audio and spectrum analysis
-
-Audio scheduling uses absolute 20 ms deadlines and skips stale frames after a
-stall. Each encoded Opus packet is passed to str0m's RTP writer. The writer
-creates an owned payload before returning, so the radio can reuse the music
-buffer. Sequence numbers and the 48 kHz transport clock continue across silence
-and track changes. str0m performs packet queuing, adds negotiated header
-extensions and applies SRTP protection.
-
-Pause freezes song position while sending Opus silence. Restarting the song
-does not reset the transport clock. Spectrum is sent at 25 Hz, telemetry at
-2 Hz. Network buffering makes the audio and graph approximately aligned.
-
-The analysis task runs at priority 4 on core 1 with a 20 KiB internal stack.
-It owns the Opus decoder and ESP-DSP floating-point FFT. The radio task runs on
-the other core and sends packet copies through a bounded, nonblocking channel,
-so it never waits for analysis work.
-
-Rust owns the PCM ring, periodic Hann window, 32 logarithmic bands and result
-timestamps; native adapters handle decoding and the 2,048-point FFT kernel.
-
-PCM history lives in PSRAM, while the aligned FFT scratch buffer lives in
-internal RAM. Each analysis job and result carries the current playback epoch.
-Pause, resume, restart and track changes increment that epoch; the radio
-discards any result whose epoch no longer matches. Missing packets reset decoder
-and PCM-window continuity. Results delayed by more than 120 ms are also
-discarded. During pause the radio sends zero bands without waiting for analysis.
-Telemetry reports analysis timing and drop counts.
-
-### Music and playback metadata
-
-Music stays in a 16 MiB flash partition. Rust reads it through a 32 KiB cache
-and indexes at most 180,000 packet offsets stored as 32-bit values. Every song's
-metadata, record boundaries, and CRC are checked at boot. The
-[music format](docs/music.md) describes v4 catalogs and older single-song packs.
-
-The transport clock continues across automatic advancement and Next commands.
-Automatic song changes commit at the next packet deadline; commands during the
-final packet still act on the announced song.
-A playback revision identifies one occurrence of a song within the current
-publisher session. It changes on restart and whenever playback advances to
-another song. Connected listeners receive the current metadata over the
-reliable data channel. Device HTTPS heartbeats send the same metadata to the
-Worker so listeners can see it before establishing WebRTC.
-
-The shared `Station` stores the latest metadata in an immutable `Arc`. The
-signaling task holds the mutex only long enough to clone that `Arc`, then
-performs HTTPS after releasing the mutex. Metadata strings are copied only when
-the radio publishes a new playback revision. HTTP response parsing borrows the
-native client's single 24 KiB buffer; the parsed setup state owns its data before
-the next request reuses that buffer.
-
-## Hardware metrics
-
-A priority-2 task on core 1 samples once per second with an 8 KiB internal stack.
-It owns the chip temperature sensor; float conversion stays off the radio task.
-CPU readings use per-core idle-time differences from ESP-IDF's 64-bit,
-microsecond runtime counters. Waking the sampler also refreshes core 1's idle
-accounting while analysis is paused. These readings describe non-idle scheduled
-time, including the limitations of interrupt accounting; they are not power
-measurements.
-
-The sampler reports separate internal/PSRAM free bytes and refreshes minimum-free
-and largest-block diagnostics every five seconds. Radio, analysis and sampler
-stack readings report the lowest unused stack space since task creation. They
-refresh every five seconds; analysis refreshes only while processing packets.
-Temperature is measured inside the chip in the configured −10–80 °C range.
-Unavailable temperature/RSSI values, initial CPU windows and invalid counter
-deltas are `null`.
-
-The radio reads a one-item metrics queue without waiting. If no sample is
-available or the latest is more than three seconds old, `hardware` and `rssi`
-are `null`. If the sampler exits with an error, readings become unavailable;
-audio and controls continue.
-
-The `hardware` telemetry object carries
-`sampledAtMs` (boot-relative milliseconds), two `cpuBusyBps` values (0–10000),
-`chipTemperatureMc` (milli-Celsius), `internal` and `psram` memory statistics,
-`sampleCostUs` and `samplerStackFree`. Sampling cost is elapsed time including
-preemption.
+See [how the radio works](../docs/architecture.md) for the path to listeners,
+[the music format](docs/music.md) for the catalog layout and
+[the native boundary](docs/ffi.md) for ownership and buffer lifetimes.
 
 ## Build and test
 
-Complete the [root setup](../README.md#set-up), including the exported
-`SIGNALING_URL`, then use the root Makefile:
+Complete [setup](../docs/getting-started.md#set-up) for the **ESP32-S3-DevKitC-1
+N32R16V**. Keep `SIGNALING_URL` set to the deployed Worker's HTTPS origin.
+Run these commands from the repository root.
 
 ```sh
 make tooling-check
@@ -204,57 +20,206 @@ make check-rust
 make build-firmware
 ```
 
-For extended on-device crypto tests, build with
-`python3 scripts/build_firmware.py --crypto-self-test`, then flash and monitor.
-This includes explicitly public test-key/signature fixtures, cross-library
-P-256 signing and key agreement, negative verification, and buffer-boundary
-cases before streaming. A normal build omits these fixtures.
+`make check-rust` runs formatting, tests, Clippy and rustdoc on the host. Tests
+use synthetic inputs for playback and analysis. Transport tests exercise UDP,
+DTLS, negotiated channels, packet loss and repeated teardown. The host build
+uses a stub for task configuration. `make build-firmware` compiles the ESP-IDF
+HAL path for Xtensa and leaves the board running its current image.
 
-For native AES/HMAC profiling, build with
-`python3 scripts/build_firmware.py --crypto-profile`, then flash and run the image.
-After five seconds of streaming, it measures calls and their mbedTLS allocation
-requests for 30 seconds. It prints task-scoped aggregate counters over USB, with
-no keys or payloads. These are requested allocations and elapsed call times, not
-retained heap usage or CPU cycles. Normal builds omit the profiler and linker
-wrappers.
+For a first installation, follow [backup and flashing](../docs/getting-started.md#back-up-and-flash).
+Flashing restarts the board and interrupts listeners. For behavior or ABI
+changes, run the [live browser test](../worker/README.md#browser-tests) on
+the device to check timing, memory, Wi-Fi, audio and controls.
+[Replacing the playlist](../docs/getting-started.md#change-the-playlist)
+only requires a music flash on a board with the current partition layout.
 
-C and header formatting follows [.clang-format](.clang-format) and covers
-`platform/`. For editor formatting, use `.tools/clang-format/bin/clang-format`
-from the repository root; `make fmt-c` and CI use the same pinned 23.1.5
-executable.
+### When changing native code
 
-The helper uses `RADIO_SDK_ROOT` or a local SDK under `.tools/`. Output goes to
-`<SDK root>/rust-radio-build`; private Wi-Fi/device headers are generated there.
-Rust uses its release profile with `opt-level = "s"`. ESP-IDF and the C adapters
-use `-O2`, with assertions enabled. The helper verifies these settings, the 1 KiB
-PSRAM allocation threshold and native hardware crypto options before compilation.
-Rust's release profile does not select C optimization.
-Runtime accounting is enabled in `sdkconfig.defaults`. ESP-IDF keeps resolved
-settings in generated `firmware/sdkconfig`; remove that file to reapply the
-checked-in defaults when configuration changes.
+Use `make fmt-c` for C sources and headers under [platform/](platform/).
+The editor executable `.tools/clang-format/bin/clang-format` uses the same
+[style](.clang-format) and pinned version as CI.
 
-Native revisions, patch provenance and tool versions live in
-[scripts/project.py](../scripts/project.py), `Cargo.lock`, `dependencies.lock`
-and the `vendor/*/PATCH.md` files. The Xtensa toolchain is named `esp-radio`.
+For crypto adapter changes, build the extended tests with
+`python3 scripts/build_firmware.py --crypto-self-test`, then flash and monitor
+the image before checking live audio. It exercises public key and signature
+fixtures, cross-library P-256 signing and key agreement, invalid inputs and
+buffer bounds before streaming.
 
-The supported memory configuration and partition addresses are in
-[sdkconfig.defaults](sdkconfig.defaults) and [partitions.csv](partitions.csv).
-Keep those settings for the N32R16V. The native C adapters in `platform/` are
-part of the Rust application's build.
+For AES/HMAC profiling, build with
+`python3 scripts/build_firmware.py --crypto-profile`, then flash and monitor.
+After five seconds of streaming the image measures calls for 30 seconds. USB
+output reports aggregate elapsed times and requested mbedTLS allocations by
+task. Normal builds omit the test fixtures, profiler and linker wrappers.
 
-See the root guide for [backup and flashing](../README.md#back-up-and-flash)
-and [music replacement](../README.md#change-the-playlist). The board uses autonomous
-HTTPS and exposes ping/reboot commands over USB.
+Run `make check-transport-patches` after changing vendored transport code. See
+[str0m](vendor/str0m/PATCH.md) and [sctp-proto](vendor/sctp-proto/PATCH.md)
+for patch provenance and their separate host test graph. CI runs both library
+suites and the continuity, keyframe and packet-loss integration tests.
 
-For behavior or ABI changes, build for Xtensa and run the
-[live browser test](../worker/README.md#browser-tests). Host tests use silence
-and synthetic values; they cover parsing, playback, and analysis ordering but
-cannot establish device timing, memory use, or Wi-Fi behavior. The transport
-tests additionally exercise real UDP, DTLS, negotiated channels, packet loss,
-and repeated teardown on the host.
+### Build settings
 
-Run `make check-transport-patches` after editing or upgrading the vendored
-transport libraries. Their separate host test graph and patch provenance are
-documented in [str0m](vendor/str0m/PATCH.md) and
-[sctp-proto](vendor/sctp-proto/PATCH.md). CI runs both library suites and the
-fixture-backed continuity, keyframe and packet-loss integration tests.
+The build uses `RADIO_SDK_ROOT` or the local SDK under `.tools/`. Keep
+`<SDK root>/rust-radio-build` private. It contains generated Wi-Fi and device
+headers and the firmware image. [scripts/project.py](../scripts/project.py),
+[Cargo.lock](Cargo.lock), [dependencies.lock](dependencies.lock) and
+`vendor/*/PATCH.md` record tool versions, dependencies and patch provenance.
+
+CMake links the `xtensa-esp32s3-espidf` static library built with the
+`esp-radio-1.100` Rust toolchain. It passes SDK configuration and include paths to
+`esp-idf-sys` to generate HAL bindings. Rust uses release `opt-level = "s"`.
+The build helper checks the separate ESP-IDF and C settings for `-O2`,
+assertions, hardware AES/SHA/MPI and a 1 KiB PSRAM allocation threshold.
+
+Keep the octal flash and PSRAM settings, runtime counters and partition
+addresses in [sdkconfig.defaults](sdkconfig.defaults) and
+[partitions.csv](partitions.csv). To reapply changed defaults, remove the
+generated `firmware/sdkconfig` before rebuilding. See
+[integration notes](../ERRATA.md) for SDK and linking constraints.
+
+## Modules
+
+| Where to edit | Responsibility |
+| --- | --- |
+| [radio-core](crates/radio-core/src/) | Catalog validation and indexing, playback clock, metadata, message formats, spectrum calculations, metrics and signaling policy |
+| [radio-webrtc](crates/radio-webrtc/src/) | str0m peer, UDP socket, timers, RTP writer, negotiated channels and bounded queues |
+| [esp32-radio](crates/esp32-radio/src/) | Device startup, tasks, playback, signaling, USB console and recovery |
+| [Rust platform wrappers](crates/esp32-radio/src/platform/) | Safe access to ESP-IDF HAL, the private C ABI and the str0m crypto provider |
+| [Native adapters](platform/) | Drivers, PSRAM, HTTPS, certificates, cryptography, Opus decoding and DSP |
+
+All three crates are private. `radio-core` and `radio-webrtc` forbid unsafe
+code and run on desktop Rust without the ESP SDK.
+
+## Runtime
+
+### Task ownership
+
+[Startup](crates/esp32-radio/src/app.rs) creates Rust threads. A guard restores
+the creator's pthread settings after each configured spawn.
+
+| Task | Core | Priority | Stack | Owns |
+| --- | --- | --- | --- | --- |
+| [Radio](crates/esp32-radio/src/radio.rs) | 0 | 5 | 64 KiB | Peer, socket, LED, playlist position, packet buffers and counters |
+| [Analysis](crates/esp32-radio/src/analysis.rs) | 1 | 4 | 20 KiB | Opus decoder, PCM history and FFT |
+| [Metrics](crates/esp32-radio/src/metrics.rs) | 1 | 2 | 8 KiB | Temperature sensor, CPU and memory sampling |
+| [Signaling](crates/esp32-radio/src/signaling.rs) | Either | SDK default | 16 KiB | Blocking HTTPS client, setup and heartbeats |
+
+Radio and signaling exchange requests and events through bounded queues.
+Each request has a separate acknowledgment channel. The shared `Station`
+holds metadata in an immutable `Arc`. Signaling clones it under a short lock
+and releases the lock before HTTPS. Setup responses borrow the client's
+24 KiB buffer until parsing produces owned state.
+
+### WebRTC transport
+
+The radio task owns a heap-allocated str0m peer and a nonblocking IPv4 UDP
+socket. Its network must allow outbound UDP to the SFU. The firmware has no
+TURN or TCP fallback. [The packet loop](crates/radio-webrtc/src/network.rs)
+processes up to eight datagrams per poll and feeds accepted packets and
+expired timers to `handle_input`. After each protocol mutation it drains
+`poll_output` through the next timeout, including all transmits and events.
+
+The radio, analysis and metrics stacks and the aligned FFT scratch buffer
+use internal RAM. Allocations above 1 KiB prefer PSRAM, leaving internal
+space for Wi-Fi and HTTPS. Catalog validation yields between cache fills so
+core 0's idle task can service its watchdog.
+
+### Cryptography
+
+The board generates a fresh ECDSA P-256 key and self-signed certificate after
+Wi-Fi and time synchronization. The [provider](crates/esp32-radio/src/platform/crypto/)
+uses mbedTLS for AES-CTR, AES-GCM, SHA/HMAC, P-256 key exchange and P-256/P-384
+signatures. RustCrypto supplies ChaCha20-Poly1305 and fallback primitives.
+str0m and dimpl handle nonces, replay protection and fingerprint checks.
+
+The [provider patch](vendor/str0m-rust-crypto/PATCH.md) lets the application
+supply its certificate and select crypto without the AWS-LC generator. The
+provider preserves cipher-suite metadata and order. Startup checks cover GCM
+authentication failure, key derivation, multipart HMAC and SHA snapshots
+alongside dimpl's provider validation. See [crypto ownership](docs/ffi.md)
+before changing key buffers, hardware locks or SHA context snapshots.
+
+### Data channels
+
+The board establishes SCTP with `server-events` on stream 0. It checks the
+names and distinct IDs assigned by the SFU before opening `robot` (ordered,
+reliable) and `spectrum` (unordered, zero retransmits). Each peer uses its own
+allocation. See the [Rust protocol](crates/radio-core/src/protocol.rs) and
+[browser contracts](../worker/src/shared/contracts/) when changing a message.
+
+| Boundary | Limit | Handling |
+| --- | --- | --- |
+| Incoming commands | 16 text messages, up to 512 bytes each | Drop excess input. Parse at most one command per loop |
+| Outgoing application data | 2 KiB per message, 8 KiB buffered per channel | Drop a backpressured message and increment `dataErrors` |
+| SCTP reassembly | 8 KiB per message, 32 KiB retained DATA, 64 fragments and eight stream states | A hard violation closes SCTP and triggers recovery |
+
+The SCTP budgets bound retained DATA. High stream IDs remain valid and SCTP
+control allocations have separate costs. The board counts malformed commands
+separately from dropped input. Each browser command carries a `command_id`
+and either an RGB triple in `led` or an `action` (`play`, `pause`, `restart`
+or `next`). The board echoes the ID, result, LED color and pause state in
+its `ack` message. The browser waits for one acknowledgment at a time.
+
+### Audio and spectrum analysis
+
+[Playback](crates/radio-core/src/playback.rs) uses absolute 20 ms deadlines.
+A delayed command first accounts for missed slots under the previous playback
+state. Restart and Next begin at frame zero. Play resumes the frozen frame.
+Pause sends encoded silence without reading music from flash. Automatic song
+changes commit at the next deadline, so a command during the last packet
+still targets the announced song.
+
+The RTP writer owns a copy of each Opus payload before the radio reuses its
+buffer. Sequence numbers and the 48 kHz transport clock continue through
+silence and song changes. A playback revision changes on restart or track
+change. The board sends the latest metadata on `robot` and in HTTPS
+heartbeats so the title is available before listeners connect.
+
+Analysis has a separate epoch that also changes on pause and resume. The
+radio offers packet copies to a four-item queue without waiting. Analysis
+keeps the PCM ring and periodic Hann window in PSRAM and computes 32 bands
+from a 2,048-point ESP-DSP FFT. A packet gap resets decoder and window
+continuity. The radio discards results from earlier epochs or older than
+120 ms. It sends zero bands during pause.
+
+### Recovery
+
+Setup makes up to three attempts per request on transient failures. Retries
+reuse the same boot ID and offer. The board normally sends a heartbeat every
+five seconds and can send one sooner after a track change. A non-429 HTTP
+4xx heartbeat response or more than 55 seconds without a successful heartbeat
+triggers recovery. Loss of the peer, a fatal analysis error or a send error
+other than backpressure or UDP `WouldBlock` also ends the session. One task
+schedules a restart after 5, 10, 20 or 40 seconds plus jitter. A successful
+Ready response resets the delay. A failed metrics sampler leaves
+audio and controls running.
+
+## Reading telemetry
+
+The board sends telemetry twice a second on `robot`. To diagnose a stall,
+compare skipped frames, playback reads and analysis counters over time.
+
+| Field | Meaning |
+| --- | --- |
+| `skippedFrames` | Expired 20 ms slots skipped before selecting a packet |
+| `music.reads`, `music.maxReadUs` | Playback cache fills and slowest read after validation counters reset |
+| `spectrum` | Decode and analysis timing, dropped jobs and results, stale results and resets |
+
+The USB boot log reports the time and cache fills used to validate the music catalog.
+
+### Hardware metrics
+
+The sampler runs once a second. `hardware.sampledAtMs` is boot-relative.
+The two `cpuBusyBps` readings (0–10000) use differences in ESP-IDF's 64-bit
+microsecond idle counters. They estimate non-idle scheduled time subject to
+interrupt accounting. Waking the sampler updates core 1's idle accounting
+during pause. `sampleCostUs` includes preemption.
+
+The sampler reports `chipTemperatureMc` in milli-Celsius (configured range
+−10 to 80 °C), RSSI and free bytes for `internal` RAM and `psram`. Minimum
+free memory, largest block and stack readings refresh every five seconds.
+Stack readings show the lowest unused space since task creation. Analysis
+refreshes its reading only while processing packets.
+
+Unavailable sensors, initial CPU windows and invalid counter deltas yield
+`null`. The radio checks a one-item queue without waiting. With no sample or
+one older than three seconds it reports `null` for both `hardware` and `rssi`.

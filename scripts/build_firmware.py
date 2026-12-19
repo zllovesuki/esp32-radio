@@ -12,6 +12,7 @@ from project import (
     IDF_REVISION,
     ROOT,
     RUST_RELEASE,
+    RUST_TOOLCHAIN,
     VENDOR,
     build_dir,
     idf_environment,
@@ -90,7 +91,7 @@ def main():
     verify_checkout(VENDOR / "esp-dsp", DSP_REVISION)
     verify_checkout(VENDOR / "esp-adf-libs", CODEC_REVISION)
     version = subprocess.check_output(
-        ["rustup", "run", "esp-radio", "rustc", "--version"], text=True
+        ["rustup", "run", RUST_TOOLCHAIN, "rustc", "--version"], text=True
     )
     if f"({RUST_RELEASE})" not in version:
         raise SystemExit("Run make setup to install the pinned Xtensa Rust compiler")
@@ -132,6 +133,7 @@ def main():
         str(sdk / "tools/idf.py"),
         "-B",
         str(build),
+        f"-DRADIO_RUST_TOOLCHAIN={RUST_TOOLCHAIN}",
         f"-DRADIO_CRYPTO_SELF_TEST={'ON' if args.crypto_self_test else 'OFF'}",
         f"-DRADIO_CRYPTO_PROFILE={'ON' if args.crypto_profile else 'OFF'}",
     ]

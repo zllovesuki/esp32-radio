@@ -1,4 +1,4 @@
-# HAL 0.46 compiles wrappers for these S3 drivers even when only its task API is used.
+# The HAL compiles wrappers for these S3 drivers even when only its task API is used.
 set(RUST_DRIVER_DEPS driver sdmmc esp_driver_gptimer esp_driver_i2c esp_driver_i2s
     esp_driver_ledc esp_driver_pcnt esp_driver_rmt esp_driver_sdmmc
     esp_driver_sdspi esp_driver_spi esp_driver_twai esp_driver_uart
@@ -67,7 +67,7 @@ add_custom_target(radio_rust_build
         "CARGO_WORKSPACE_DIR=${CMAKE_CURRENT_LIST_DIR}/.."
         "RUSTFLAGS=--cfg espidf_time64 --cfg radio_idf_build_${radio_binding_fingerprint}"
         "CARGO_TARGET_DIR=${RUST_TARGET_DIR}"
-        cargo +esp-radio build --manifest-path "${CMAKE_CURRENT_LIST_DIR}/../Cargo.toml"
+        cargo +${RADIO_RUST_TOOLCHAIN} build --manifest-path "${CMAKE_CURRENT_LIST_DIR}/../Cargo.toml"
             --package esp32-radio --release --locked --target ${RUST_TARGET}
             -Zbuild-std=std,panic_abort ${RUST_FEATURE_ARGS}
     BYPRODUCTS "${RUST_ARCHIVE}"

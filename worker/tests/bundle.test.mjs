@@ -14,6 +14,8 @@ test(
     assert.equal((await h.call('/status')).status, 401);
     await h.login();
     await h.start();
+    assert.equal((await h.status()).phone, undefined);
+    assert.equal((await h.call('/phone', { action: 'end' })).status, 409);
     const viewer = await h.viewer();
     assert.equal((await h.call(`/viewers/${viewer.id}/claim`, {}, viewer.owner)).status, 200);
     const deadline = Date.now() + 28000;

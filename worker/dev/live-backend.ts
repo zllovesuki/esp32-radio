@@ -22,7 +22,8 @@ export function liveBackend(origin?: string, allowedHosts = developmentHosts()):
     configureServer(server) {
       if (!target) return;
       server.middlewares.use((request, response, next) => {
-        if (!/^\/api\/(?:login|status|viewers)(?:[/?]|$)/.test(request.url ?? '')) return next();
+        if (!/^\/api\/(?:login|status|phone|viewers)(?:[/?]|$)/.test(request.url ?? ''))
+          return next();
         // This middleware runs before Vite's own host check. Validate both host
         // and browser origin before rewriting the upstream origin.
         const host = request.headers.host ?? '';

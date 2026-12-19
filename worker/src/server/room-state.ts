@@ -15,6 +15,7 @@ export type SessionResources = {
 export type Publisher = SessionResources & {
   generation: string;
   ready: boolean;
+  phonePin?: string;
   seen: number;
   bootId?: string;
   offerHash?: string;

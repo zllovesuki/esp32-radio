@@ -14,6 +14,7 @@ import { demand, OperationError } from './rpc.ts';
 import type { RpcResult } from './rpc.ts';
 import type { Publisher, RoomState, SessionResources, Viewer } from './room-state.ts';
 import { SfuClient } from './sfu.ts';
+import { PhoneLine } from './phone.ts';
 import type { AllocationReceipt, SfuResult } from './sfu.ts';
 
 /** One physical board, its publisher, its viewers, and one renewable controller. */
@@ -21,12 +22,15 @@ export class RobotRoom extends DurableObject<Env> {
   private state: RoomState = { viewers: {} };
   private tail: Promise<void> = Promise.resolve();
   private sfu: SfuClient;
+  private readonly phone: PhoneLine;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sfu = new SfuClient(env);
+    this.phone = new PhoneLine(ctx.storage, env, this.sfu);
     ctx.blockConcurrencyWhile(async () => {
       this.state = (await ctx.storage.get<RoomState>('room')) ?? { viewers: {} };
+      await this.phone.load();
     });
   }
   private serialize<T>(fn: () => Promise<T>): Promise<T> {
@@ -51,20 +55,26 @@ export class RobotRoom extends DurableObject<Env> {
   }
   private async save(): Promise<void> {
     await this.ctx.storage.put('room', this.state);
-    if (this.state.publisher || Object.keys(this.state.viewers).length) {
-      const next = Date.now() + 10000,
-        scheduled = await this.ctx.storage.getAlarm();
-      // Polling must not push an already scheduled cleanup farther into the future.
-      if (!scheduled || scheduled > next) await this.ctx.storage.setAlarm(next);
-    } else await this.ctx.storage.deleteAlarm();
+    const next = Math.min(
+      this.phone.next(this.onlinePublisher()),
+      this.state.publisher || Object.keys(this.state.viewers).length
+        ? Date.now() + 10000
+        : Infinity,
+    );
+    // Never postpone an earlier reminder, including a webhook arriving during an await.
+    if (Number.isFinite(next))
+      await this.ctx.storage.transaction(async (tx) => {
+        const scheduled = await tx.getAlarm();
+        if (scheduled === null || scheduled > next) await tx.setAlarm(Math.max(Date.now(), next));
+      });
+  }
+  private onlinePublisher() {
+    const p = this.state.publisher;
+    return p?.ready && Date.now() - p.seen < 25000 ? p : undefined;
   }
   private publisher(): Publisher {
-    const p = this.state.publisher;
-    demand(
-      p?.ready && Date.now() - p.seen < 25000,
-      409,
-      'The board is offline. Try again when it is online.',
-    );
+    const p = this.onlinePublisher();
+    demand(p, 409, 'The board is offline. Try again when it is online.');
     return p;
   }
   private viewer(key: ViewerKey): Viewer {
@@ -207,6 +217,7 @@ export class RobotRoom extends DurableObject<Env> {
   async alarm(): Promise<void> {
     await this.serialize(async () => {
       try {
+        await this.phone.tick(this.onlinePublisher());
         await this.expire();
       } finally {
         await this.save();
@@ -214,12 +225,24 @@ export class RobotRoom extends DurableObject<Env> {
     });
   }
 
+  queueCall(id: string, callId: string, ended: boolean) {
+    return this.phone.enqueue(id, callId, ended);
+  }
+  dial(digits: string | null) {
+    // Read-only. A caller should not wait on browser transport teardown.
+    return this.phone.dial(digits, this.onlinePublisher());
+  }
+  endCalls() {
+    return this.run(async () => this.phone.endCalls());
+  }
+
   getStatus(): Promise<RpcResult<RoomStatus>> {
     return this.run(async () => {
-      const p = this.state.publisher,
-        online = !!p?.ready && Date.now() - p.seen < 25000;
+      const p = this.onlinePublisher(),
+        online = !!p;
       return {
         online,
+        phone: this.phone.status(p),
         viewers: Object.values(this.state.viewers).filter(
           (v) => !v.closing && Date.now() - v.seen < 45000,
         ).length,

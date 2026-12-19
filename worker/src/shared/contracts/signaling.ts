@@ -28,6 +28,16 @@ export const emptySchema = z.object({}).strict();
 export const answerInputSchema = z.object({ sessionDescription: answerSchema }).strict();
 export const leaveSchema = z.object({ viewerToken: z.uuid().optional() }).strict();
 export const viewerKeySchema = z.object({ id: z.uuid(), token: z.uuid() });
+export const phoneActionSchema = z.object({ action: z.literal('end') }).strict();
+const phoneSchema = z.object({
+  number: z.string().regex(/^\+[1-9]\d{6,14}$/),
+  pin: z
+    .string()
+    .regex(/^\d{6}$/)
+    .nullable(),
+  callers: count,
+});
+export type PhoneStatus = z.infer<typeof phoneSchema>;
 export const statusSchema = z.object({
   online: z.boolean(),
   viewers: count,
@@ -35,6 +45,7 @@ export const statusSchema = z.object({
   generation: z.string().nullable(),
   track: trackSchema.nullish(),
   nowPlaying: nowPlayingSchema.nullish(),
+  phone: phoneSchema.optional(),
 });
 export const joinedSchema = z.object({
   id: z.uuid(),

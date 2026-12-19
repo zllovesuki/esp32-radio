@@ -2,6 +2,19 @@ import { z } from 'zod';
 import { descriptionSchema } from '@/shared/contracts/signaling.ts';
 import { demand, OperationError } from './rpc.ts';
 
+const callSchema = z.object({
+  callId: z.string(),
+  sipConfigId: z.string(),
+  destination: z.string().optional(),
+  status: z.enum([
+    'SIP_CALL_STATUS_PENDING',
+    'SIP_CALL_STATUS_ACCEPTED',
+    'SIP_CALL_STATUS_CONNECTED',
+    'SIP_CALL_STATUS_TERMINATED',
+  ]),
+  connectedAtMs: z.coerce.number().int().nonnegative().optional(),
+});
+
 const resultSchema = z.object({
   sessionId: z.string().optional(),
   sessionDescription: descriptionSchema.optional(),
@@ -68,16 +81,9 @@ export class SfuClient {
       'PUT',
     );
   }
-  private async request(
-    path: string,
-    input: unknown,
-    method: string,
-    goneIsClosed: boolean,
-    retain?: (receipt: AllocationReceipt) => Promise<void>,
-  ): Promise<SfuResult> {
-    let response: Response;
+  private async fetch(path: string, input: unknown, method: string, timeout: number) {
     try {
-      response = await fetch(
+      return await fetch(
         `https://rtc.live.cloudflare.com/v1/apps/${encodeURIComponent(this.env.REALTIME_APP_ID)}${path}`,
         {
           method,
@@ -86,12 +92,31 @@ export class SfuClient {
             'Content-Type': 'application/json',
           },
           ...(input === undefined ? {} : { body: JSON.stringify(input) }),
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(timeout),
+          redirect: 'manual',
         },
       );
     } catch {
       throw new OperationError(502, 'Could not reach the SFU. Please reconnect.');
     }
+  }
+  async sip(callId: string, operation?: 'accept' | 'reject' | 'terminate', input?: unknown) {
+    const path = '/sip/calls/' + encodeURIComponent(callId) + (operation ? '/' + operation : '');
+    const response = await this.fetch(path, input, operation ? 'POST' : 'GET', 4000);
+    if (response.status === 404 || response.status === 410) return null;
+    demand(response.ok, 502, 'Phone service unavailable.');
+    const result = callSchema.safeParse(await response.json());
+    demand(result.success && result.data.callId === callId, 502, 'Invalid phone response.');
+    return result.data.status === 'SIP_CALL_STATUS_TERMINATED' ? null : result.data;
+  }
+  private async request(
+    path: string,
+    input: unknown,
+    method: string,
+    goneIsClosed: boolean,
+    retain?: (receipt: AllocationReceipt) => Promise<void>,
+  ): Promise<SfuResult> {
+    const response = await this.fetch(path, input, method, 15000);
     const closing = path.endsWith('/close');
     if ((closing || goneIsClosed) && [404, 410].includes(response.status)) return {};
     let payload: unknown;

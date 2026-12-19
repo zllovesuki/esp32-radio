@@ -7,6 +7,7 @@ import type { HttpApp } from './http.ts';
 import access from './routes/access.ts';
 import device from './routes/device.ts';
 import viewers from './routes/viewers.ts';
+import webhooks from './routes/webhooks.ts';
 export { RobotRoom } from './robot-room.ts';
 
 const app = new Hono<HttpApp>();
@@ -45,6 +46,7 @@ app.use('/api/*', async (c, next) => {
 app.route('/api', access);
 app.route('/api/device', device);
 app.route('/api/viewers', viewers);
+app.route('/webhooks', webhooks);
 
 app.all('/api/*', (c) =>
   json(

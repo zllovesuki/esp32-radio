@@ -10,9 +10,9 @@ export function parse<T>(schema: z.ZodType<T>, value: unknown, message = 'Invali
   if (!result.success) throw new OperationError(400, message);
   return result.data;
 }
-export async function body(request: Request): Promise<unknown> {
+export async function readBytes(request: Request) {
   const reader = request.body?.getReader();
-  demand(reader, 400, 'Expected a JSON request.');
+  demand(reader, 400, 'Expected a request body.');
   const chunks: Uint8Array[] = [];
   let length = 0;
   for (;;) {
@@ -31,11 +31,17 @@ export async function body(request: Request): Promise<unknown> {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
+  return bytes;
+}
+export function parseJson(bytes: Uint8Array): unknown {
   try {
     return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     throw new OperationError(400, 'Invalid JSON request.');
   }
+}
+export async function body(request: Request): Promise<unknown> {
+  return parseJson(await readBytes(request));
 }
 export function json(value: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return Response.json(value, { status, headers: { 'Cache-Control': 'no-store', ...headers } });

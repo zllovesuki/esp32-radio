@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { SfuClient } from '@/server/sfu.ts';
+import { SfuClient } from '@/server/realtime/client.ts';
 
 const credentials = { REALTIME_APP_ID: 'test-app', REALTIME_APP_TOKEN: 'test-token' };
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { checkStartupMetadata, heartbeatMetadata, startupMetadata } from './publisher-metadata.ts';
-import type { Publisher } from './room-state.ts';
+import type { Publisher } from './room/state.ts';
 
 const track = { title: 'First', artist: '', durationMs: 2000 };
 const nowPlaying = { revision: 0, trackIndex: 0, trackCount: 2, track };

@@ -7,8 +7,8 @@ import type { HttpApp } from './http.ts';
 import access from './routes/access.ts';
 import device from './routes/device.ts';
 import viewers from './routes/viewers.ts';
-import webhooks from './routes/webhooks.ts';
-export { RobotRoom } from './robot-room.ts';
+import webhooks from './phone/webhooks.ts';
+export { RobotRoom } from './room/robot-room.ts';
 
 const app = new Hono<HttpApp>();
 

@@ -35,3 +35,14 @@ export type RoomState = {
   viewers: Record<string, Viewer>;
   controller?: { id: string; until: number };
 };
+
+export const BOARD_ONLINE = 25000;
+export const BOARD_EXPIRY = 90000;
+export const VIEWER_TIMEOUT = 45000;
+export const VIEWER_LIMIT = 8;
+export const LEASE_DURATION = 15000;
+
+export function onlinePublisher(state: RoomState) {
+  const p = state.publisher;
+  return p?.ready && Date.now() - p.seen < BOARD_ONLINE ? p : undefined;
+}

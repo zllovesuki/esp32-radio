@@ -3,9 +3,10 @@ import { z } from 'zod';
 import { parse, parseJson, readBytes } from '@/server/http.ts';
 import type { HttpApp } from '@/server/http.ts';
 import { demand } from '@/server/rpc.ts';
-import { CALL_SECONDS } from '@/server/phone.ts';
+import { phoneEnabled } from './line.ts';
+import { voiceResponse } from './twiml.ts';
 import { equal } from '@/server/crypto.ts';
-import { room } from './context.ts';
+import { room } from '@/server/routes/context.ts';
 
 const app = new Hono<HttpApp>();
 const encoder = new TextEncoder();
@@ -20,7 +21,7 @@ const eventSchema = z.object({
 
 app.post('/sip', async (c) => {
   const { SIP_SIGNING_SECRET: secret, SIP_CONFIG_ID: configId } = c.env;
-  demand(configId && /^[0-9a-f]{64}$/.test(secret), 404, 'Dial-in is not configured.');
+  demand(phoneEnabled(c.env) && /^[0-9a-f]{64}$/.test(secret), 404, 'Dial-in is not configured.');
   const id = c.req.header('Webhook-Id');
   const time = c.req.header('Webhook-Timestamp') ?? '';
   const signed = c.req.header('Webhook-Signature') ?? '';
@@ -60,22 +61,9 @@ app.post('/sip', async (c) => {
   return c.body(null, 204);
 });
 
-function xml(value: string) {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
-}
-function twiml(content: string) {
-  return new Response('<Response>' + content + '</Response>', {
-    headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'no-store' },
-  });
-}
-
 app.post('/voice', async (c) => {
   const env = c.env;
-  demand(env.SIP_CONFIG_ID && env.TWILIO_WEBHOOK_PASSWORD, 404, 'Dial-in is not configured.');
+  demand(phoneEnabled(env) && env.TWILIO_WEBHOOK_PASSWORD, 404, 'Dial-in is not configured.');
   // A dedicated callback password keeps Twilio account credentials off the Worker.
   const auth = 'Basic ' + btoa('radio:' + env.TWILIO_WEBHOOK_PASSWORD);
   if (!(await equal(c.req.header('Authorization') ?? '', auth)))
@@ -87,26 +75,7 @@ app.post('/voice', async (c) => {
   demand(form.get('To') === env.TWILIO_PHONE_NUMBER, 403, 'Unexpected phone line.');
   const digits = form.get('Digits');
   const result = await room(c).dial(digits);
-  if (result === 'closed') return twiml('<Reject reason="busy"/>');
-  if (result === 'prompt')
-    return twiml(
-      '<Gather input="dtmf" numDigits="6" timeout="20"><Say>Welcome to Pocket Radio. Enter the six digit PIN.</Say></Gather><Hangup/>',
-    );
-  if (result === 'invalid')
-    return twiml('<Say>That PIN did not match. Please call again.</Say><Hangup/>');
-  const uri =
-    env.SIP_URI.replace(/^sips:/, 'sip:') + ';destination=' + result.destination + ';transport=tls';
-  return twiml(
-    '<Dial answerOnBridge="true" timeLimit="' +
-      CALL_SECONDS +
-      '"><Sip username="' +
-      xml(env.SIP_USERNAME) +
-      '" password="' +
-      xml(env.SIP_PASSWORD) +
-      '">' +
-      xml(uri) +
-      '</Sip></Dial><Hangup/>',
-  );
+  return voiceResponse(result, env);
 });
 
 export default app;

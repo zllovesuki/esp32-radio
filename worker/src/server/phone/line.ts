@@ -1,13 +1,17 @@
 import type { PhoneStatus } from '@/shared/contracts/signaling.ts';
-import type { Publisher } from './room-state.ts';
-import type { SfuClient } from './sfu.ts';
-import { demand } from './rpc.ts';
+import type { Publisher } from '@/server/room/state.ts';
+import type { SipClient } from '@/server/realtime/sip.ts';
+import { demand } from '@/server/rpc.ts';
 
 export const CALL_SECONDS = 600;
 type Call = { connected?: number; checkAt: number; deadline: number; closing?: boolean };
 type Line = { generation?: string; calls: Map<string, Call> };
 type Notice = { callId: string; ended: boolean };
 const prefix = 'sip:';
+
+export function phoneEnabled(env: Env): boolean {
+  return !!env.SIP_CONFIG_ID;
+}
 
 function makePin() {
   // Discard the incomplete range at the end of the 32-bit space.
@@ -22,12 +26,12 @@ export class PhoneLine {
   private state: Line = { calls: new Map() };
   private readonly storage: DurableObjectStorage;
   private readonly env: Env;
-  private readonly sfu: SfuClient;
+  private readonly sip: SipClient;
 
-  constructor(storage: DurableObjectStorage, env: Env, sfu: SfuClient) {
+  constructor(storage: DurableObjectStorage, env: Env, sip: SipClient) {
     this.storage = storage;
     this.env = env;
-    this.sfu = sfu;
+    this.sip = sip;
   }
 
   async load() {
@@ -36,17 +40,22 @@ export class PhoneLine {
 
   // Acknowledge durably even when room signaling is waiting on a slow SFU operation.
   async enqueue(id: string, callId: string, ended: boolean) {
+    demand(phoneEnabled(this.env), 404, 'Dial-in is not configured.');
     await this.storage.transaction(async (tx) => {
       await tx.put(prefix + id, { callId, ended });
       await tx.setAlarm(Date.now());
     });
   }
 
+  // Initialize on ready or when loading a board that predates dial-in.
+  prepare(publisher?: Publisher) {
+    if (!phoneEnabled(this.env) || !publisher?.ready || publisher.phonePin) return false;
+    publisher.phonePin = makePin();
+    return true;
+  }
+
   status(publisher?: Publisher): PhoneStatus | undefined {
-    if (!this.env.SIP_CONFIG_ID) return;
-    // The publisher owns the PIN. Its normal room save also covers boards that
-    // were already online when the operator enabled the phone line.
-    if (publisher) publisher.phonePin ??= makePin();
+    if (!phoneEnabled(this.env)) return;
     return {
       number: this.env.TWILIO_PHONE_NUMBER,
       pin: publisher?.phonePin ?? null,
@@ -55,14 +64,14 @@ export class PhoneLine {
   }
 
   dial(digits: string | null, publisher?: Publisher) {
-    if (!publisher || !this.env.SIP_CONFIG_ID) return 'closed' as const;
+    if (!publisher || !phoneEnabled(this.env)) return 'closed' as const;
     if (digits === null) return 'prompt' as const;
     if (digits !== publisher.phonePin) return 'invalid' as const;
     return { destination: publisher.generation };
   }
 
   async endCalls() {
-    demand(this.env.SIP_CONFIG_ID, 409, 'Dial-in is not configured.');
+    demand(phoneEnabled(this.env), 409, 'Dial-in is not configured.');
     for (const call of this.state.calls.values()) {
       call.closing = true;
       call.checkAt = 0;
@@ -73,17 +82,19 @@ export class PhoneLine {
 
   next(publisher?: Publisher) {
     const { generation, calls } = this.state;
-    if (calls.size && generation !== publisher?.generation) return Date.now();
+    if (calls.size && generation !== (phoneEnabled(this.env) ? publisher?.generation : undefined))
+      return Date.now();
     let next = Infinity;
     for (const call of calls.values())
       next = Math.min(next, call.checkAt, call.closing ? Infinity : call.deadline);
     return next;
   }
 
-  async tick(publisher?: Publisher) {
+  async tick(current?: Publisher) {
     const events = await this.storage.list<Notice>({ prefix, limit: 128 });
     const { calls } = this.state;
     if (!calls.size && !events.size) return;
+    const publisher = phoneEnabled(this.env) ? current : undefined;
     const changed = this.state.generation !== publisher?.generation;
     this.state.generation = publisher?.generation;
 
@@ -104,7 +115,7 @@ export class PhoneLine {
         if (ended.has(id)) return calls.delete(id);
         const call = calls.get(id) ?? { deadline: Date.now() + CALL_SECONDS * 1000, checkAt: 0 };
         try {
-          let info = await this.sfu.sip(id);
+          let info = await this.sip.get(id);
           if (!info || info.sipConfigId !== this.env.SIP_CONFIG_ID) return calls.delete(id);
           const eligible =
             publisher &&
@@ -114,17 +125,10 @@ export class PhoneLine {
           if (!eligible) call.closing = true;
           if (info.status === 'SIP_CALL_STATUS_PENDING') {
             info = eligible
-              ? await this.sfu.sip(id, 'accept', {
-                  initialMixConfig: {
-                    inputs: [{ sessionId: publisher.sessionId, trackName: 'music' }],
-                  },
-                })
-              : await this.sfu.sip(id, 'reject', {
-                  statusCode: 480,
-                  reason: 'Temporarily Unavailable',
-                });
+              ? await this.sip.accept(id, publisher.sessionId)
+              : await this.sip.reject(id);
           } else if (!eligible) {
-            info = await this.sfu.sip(id, 'terminate', { reason: 'radio_unavailable' });
+            info = await this.sip.terminate(id);
           }
           if (!info) return calls.delete(id);
           if (info.status === 'SIP_CALL_STATUS_CONNECTED') {

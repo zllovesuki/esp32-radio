@@ -1,7 +1,7 @@
 import type { DeviceStart } from '@/shared/contracts/signaling.ts';
 import { newerRevision, sameNowPlaying } from '@/shared/contracts/track.ts';
 import type { NowPlaying, Track } from '@/shared/contracts/track.ts';
-import type { Publisher } from './room-state.ts';
+import type { Publisher } from './room/state.ts';
 import { demand } from './rpc.ts';
 
 function sameTrack(a: Track | null | undefined, b: Track | null | undefined): boolean {

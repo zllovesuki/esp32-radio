@@ -203,16 +203,20 @@ try {
       }
       const phone = {
         number: '+12025550100',
-        callers: 2,
         pin: '001234',
       };
-      await patch({ room: { ...room, phone, controller: 'listener' } });
-      assert.equal((await measure()).overflow, false);
-      assert.equal(await page.getByText('2 CALLERS').count(), 1);
-      assert.equal(await page.locator('.wire-phone .wire-flow').count(), width >= 1024 ? 1 : 0);
-      assert.equal(await page.locator('a[href="tel:+12025550100"]').count(), 1);
-      await page.getByRole('button', { name: 'End all calls' }).click();
-      assert.equal(await page.evaluate(() => window.exhibitFixture.calls().at(-1)), 'end');
+      for (const callers of [1, 2]) {
+        await patch({ room: { ...room, phone: { ...phone, callers }, controller: 'listener' } });
+        assert.equal((await measure()).overflow, false);
+        assert.equal(await page.getByText(callers === 1 ? '1 CALLER' : '2 CALLERS').count(), 1);
+        assert.equal(await page.locator('.wire-phone .wire-flow').count(), width >= 1024 ? 1 : 0);
+        assert.equal(await page.locator('a[href="tel:+12025550100"]').count(), 1);
+        assert.equal(await page.getByText('001234').count(), 1);
+        assert.equal(
+          await page.getByRole('button', { name: /^End (?:call|all calls)$/ }).count(),
+          0,
+        );
+      }
       await patch({ room: { ...room, online: false, phone: { ...phone, pin: null, callers: 0 } } });
       assert.equal(await page.getByText('001234').count(), 0);
       await patch({ nowPlaying, room, audioBlocked: false });

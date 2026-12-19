@@ -114,10 +114,11 @@ Leave `SIP_CONFIG_ID` blank for a browser-only installation. The diagram shows
    Pausing the board sends silence to every listener.
 
 The line stays available while the board is online. Signed-in viewers can see
-the PIN or end all active calls without starting browser audio. Anyone with
-the number and PIN can call. Multiple callers can listen at once. Each call
+the PIN without starting browser audio. Anyone with the number and PIN can
+call. Multiple callers can listen at once. Each call
 lasts up to ten minutes and uses no browser slot. Closing the browser leaves
-calls running. An offline board or a new publisher ends them. Each new
+calls running. [Hang up on the phone](../ERRATA.md#sip-hangup) to end a call,
+even if the board goes offline and the music stops. Each new
 publishing session gets a fresh PIN. The caller count reflects connected
 calls at the latest status refresh.
 

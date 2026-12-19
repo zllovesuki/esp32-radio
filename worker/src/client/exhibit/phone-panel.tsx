@@ -3,6 +3,11 @@ import type { AccessState } from '@/client/radio/session-state.ts';
 import type { ExplanationTrigger } from './diagram/diagram-model.ts';
 import { BranchPanel } from './branch-panel.tsx';
 
+// Suspected Cloudflare SIP beta bug. Audio stops and sip.call_ended arrives,
+// but Twilio can keep the phone connected. Keep the control for retesting
+// and restore it once a live call disconnects without a manual hangup.
+const SHOW_END_CALL = false;
+
 type Props = ExplanationTrigger & {
   phone?: PhoneStatus;
   auth: AccessState;
@@ -69,7 +74,7 @@ export function PhonePanel({
                   ? 'Playback is paused for everyone.'
                   : 'Call and enter the PIN. Listen for up to 10 minutes.'}
             </p>
-            {callers ? (
+            {SHOW_END_CALL && callers > 0 ? (
               <button
                 className="min-h-10 rounded-md border border-line px-3 font-medium text-error enabled:hover:bg-core"
                 disabled={busy}

@@ -121,6 +121,14 @@ or that generation is discarded. Before rolling back to a Worker version without
 receipt handling, close listeners and replace the board session under the current
 version.
 
+## SIP hangup
+
+The exhibit hides **End call** and **End all calls**. In a live test, Cloudflare
+reported `sip.call_ended` and audio stopped, but Twilio kept both call legs
+active until the caller hung up. A Cloudflare SIP beta issue is suspected.
+Before restoring the controls, verify that ending a call from the exhibit
+disconnects the handset and completes both Twilio call legs.
+
 ## Music pack compatibility
 
 Preparation creates a v4 playlist catalog for the 16 MiB music partition.
